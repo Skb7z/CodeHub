@@ -1,130 +1,147 @@
 <div align="center">
 
-# CodeHub
+<h1>CodeHub</h1>
 
-### A complete code studio in your pocket.
+<p><strong>A complete code studio for Android.</strong><br>
+Write, run and preview code anywhere — fast, private and fully offline-capable.</p>
 
-Write, run and preview code anywhere — beautifully, privately, with no account.
-
-![Platform](https://img.shields.io/badge/Platform-Android-35D6A0?style=for-the-badge)
-![License](https://img.shields.io/badge/License-GPLv3-2FB8E6?style=for-the-badge)
-![Offline](https://img.shields.io/badge/Works-Offline-A78BFA?style=for-the-badge)
-![Ads](https://img.shields.io/badge/Ads-None-FFB347?style=for-the-badge)
+<p>
+<img src="https://img.shields.io/badge/Platform-Android-0D1117?style=flat-square&labelColor=0D1117&color=35D6A0" alt="Platform">
+<img src="https://img.shields.io/badge/License-GPLv3-0D1117?style=flat-square&labelColor=0D1117&color=2FB8E6" alt="License">
+<img src="https://img.shields.io/badge/Privacy-No%20Account%20·%20No%20Ads-0D1117?style=flat-square&labelColor=0D1117&color=A78BFA" alt="Privacy">
+</p>
 
 </div>
 
 ---
 
-## ✦ Highlights
+## Overview
+
+CodeHub brings a full development environment to your phone: a refined editor, instant execution for multiple languages, a live web preview, a debugger and a built-in package manager — in a single, focused app. It requires no account, shows no advertising and keeps your work on your device.
+
+---
+
+## Features
+
+### Languages
 
 | | |
 |---|---|
-| 🌐 **Many languages** | Python · SQL · HTML · CSS · JavaScript · C · C++ · TypeScript · Lua · PHP |
-| ⚡ **Offline first** | Write, save, run and preview without internet |
-| 🔒 **Private by design** | No account · No ads · No tracking |
-| 🎨 **Premium look** | Elegant dark themes and a polished, smooth interface |
-| 📦 **Package Manager** | Python packages and JavaScript libraries in a few taps |
-| 🐞 **Debugger** | Breakpoints, variables, call stack and watch |
+| **Built in** | Python · SQL (SQLite) · HTML · CSS · JavaScript |
+| **Add-on packs** | C · C++ · TypeScript · Lua · PHP |
+| **Universal file** | `.hub` — one file for any language; press Run |
+| **Documents** | JSON · Markdown · Plain text |
 
----
+### Editor
 
-## ✦ Features, A to Z
-
-### Code in every language
-- **Python, SQL (SQLite), HTML, CSS and JavaScript** — ready to run out of the box
-- **C, C++, TypeScript, Lua and PHP** — added with one tap from Packages
-- **Any-language file (`.hub`)** — one file for anything; just press Run
-- JSON, Markdown and plain text files with full editing support
-
-### Premium editor
 - Syntax highlighting for every supported language
 - Line numbers, code folding and indentation guides
-- Current-line highlight
-- Auto indent, auto-close brackets and quotes
+- Current-line highlighting
+- Auto indent, bracket and quote auto-close
 - Find, Replace and Go to line
-- Format code (also on save, if you like)
-- Built-in Color Picker
-- Smart, context-aware autocomplete — with an offline word list
-- Adjustable font, font size, line spacing, tab size and line wrapping
-- Extra-keys bar above the keyboard (`Tab ( ) [ ] { }` and more)
+- Code formatting, including format on save
+- Intelligent autocomplete with an offline fallback
+- Integrated Color Picker
+- Extra-keys bar for fast symbol entry
+- Adjustable font, size, line spacing, tab size and line wrapping
 
-### Run & preview
-- Run with one tap — or `F5` on a keyboard
-- Clean output panel with input, **Run again**, **Stop** and **Clear**
-- Split view to keep output right under your code
-- **Live web preview** for HTML, CSS and JavaScript
-- Run-time limit, working-folder choice and persistent SQL database option
+### Run and Preview
+
+- One-tap run with a clean output console
+- Interactive input, Run again, Stop and Clear
+- Split view with output beneath the editor
+- Live preview for HTML, CSS and JavaScript
+- Run time limit and working-folder control
+- Optional persistent SQL database
 
 ### Debugger
+
 - Breakpoints
 - Step-by-step execution
 - Variables, Call Stack and Watch panels
-- Optional stop on the first line
+- Optional pause on the first line
 
 ### Package Manager
-- **Python packages** — NumPy, Pandas, Matplotlib, Requests, Pillow, Flask, SciPy, scikit-learn, OpenCV, SymPy, Rich, and many more, with search for any other
-- **JavaScript libraries** — React, Vue, jQuery, Chart.js, Three.js, p5.js, Bootstrap, Axios, Lodash, Day.js, Anime.js, Alpine.js, and any npm package by name
-- Installed / Updates views and storage overview
-- **Compiler & runtime packs** for C, C++, TypeScript, Lua and PHP
 
-### Projects & files
-- Multiple projects with ready-made templates (Python, Web, SQL, Empty)
-- Folders, tabs, project-wide search and recent files
+- **Python** — NumPy, Pandas, Matplotlib, SciPy, scikit-learn, OpenCV, Requests, Pillow, Flask, SymPy, Rich and more, with search across the full index
+- **JavaScript** — React, Vue, jQuery, Chart.js, Three.js, p5.js, Bootstrap, Axios, Lodash, Day.js, Anime.js, Alpine.js, plus any npm package by name
+- Installed and Updates views with storage overview
+- Compiler and runtime packs for C, C++, TypeScript, Lua and PHP
+
+### Projects and Files
+
+- Multiple projects with templates: Python, Web, SQL and Empty
+- Folders, tabs, recent files and project-wide search
 - Rename, duplicate, export and delete
-- Set a project entry point
-- Open files from your phone and import or export projects as ZIP
+- Project entry-point selection
+- Open files from device storage; import and export projects as ZIP
 
-### Safety for your work
+### Reliability
+
 - Auto save with adjustable delay
 - Crash recovery for unsaved work
 - Automatic safety copy before overwrite or delete
-- One-tap **backup and restore** of all projects (ZIP)
+- One-tap backup and restore of all projects
 
-### Keyboard & shortcuts
-- Full external keyboard support (Bluetooth / USB)
-- Command Palette — `Ctrl+Shift+P`
-- Save, New, Open, Close tab, Reopen tab, Undo, Redo, Find, Replace, Go to line, Comment, Zoom and more
-- **Every shortcut is customizable**
+### Keyboard
+
+- Full Bluetooth and USB keyboard support
+- Command Palette
+- Complete shortcut set — save, run, debug, find, replace, comment, zoom and more
+- Every shortcut is customizable
 
 ### Personalization
-- Themes: **CodeHub Dark**, **GitHub Dark**, **Monokai**
-- Editor font choices and output font size
-- Settings organized into Appearance, Editor, Online, Keyboard, Output, Files, Run & Debug, Packages, Privacy and About
+
+- Themes: CodeHub Dark, GitHub Dark and Monokai
+- Editor font and output font controls
+- Organized settings: Appearance, Editor, Online, Keyboard, Output, Files, Run & Debug, Packages, Privacy, About
 
 ---
 
-## ✦ Privacy
+## Privacy
 
 - No account, no advertising, no tracking
-- Your projects and files stay on your phone
-- The only permission is **Internet**, never used in the background
-- Optional online suggestions can be turned off in *Settings → Online*
+- Projects, files and settings remain on your device
+- Internet is the only permission requested and is never used in the background
+- Online code suggestions are optional and can be disabled in **Settings → Online**
 
-Read the full policy inside the app: *Settings → Privacy → Privacy Policy*.
-
----
-
-## ✦ The Team
-
-CodeHub is built with care by the team **wavoflo**.
-
-| Name | GitHub |
-|---|---|
-| **Sakib Ahammed** | [@skb7z](https://github.com/skb7z) |
-| **Akhil Rashed** | [@Akhil12](https://github.com/Akhil12) |
+The full policy is available in the app under **Settings → Privacy → Privacy Policy**.
 
 ---
 
-## ✦ License
+## Team
+
+CodeHub is developed by **wavoflo**.
+
+<table>
+<tr>
+<td align="center" width="50%">
+<strong>Sakib Ahammed</strong><br>
+<sub>Co-founder &amp; Developer</sub><br><br>
+<a href="https://github.com/skb7z"><img src="https://img.shields.io/badge/GitHub-skb7z-181717?style=for-the-badge&logo=github&logoColor=white" alt="GitHub: skb7z"></a>
+</td>
+<td align="center" width="50%">
+<strong>Akhil Rashed</strong><br>
+<sub>Co-founder &amp; Developer</sub><br><br>
+<a href="https://github.com/Akhil12"><img src="https://img.shields.io/badge/GitHub-Akhil12-181717?style=for-the-badge&logo=github&logoColor=white" alt="GitHub: Akhil12"></a>
+</td>
+</tr>
+</table>
+
+---
+
+## License
 
 CodeHub is developed by Sakib Ahammed and Akhil Rashed under wavoflo.
 
 This project is licensed under the **GNU General Public License v3.0 (GPLv3)**. See the [LICENSE](LICENSE) file for the full license text.
 
-For questions or licensing inquiries, contact: **wavoflo@gmail.com**
+For questions or licensing inquiries, contact:
+
+<a href="mailto:wavoflo@gmail.com"><img src="https://img.shields.io/badge/Email-wavoflo%40gmail.com-35D6A0?style=for-the-badge&logo=gmail&logoColor=black" alt="Email wavoflo@gmail.com"></a>
+
+---
 
 <div align="center">
-
-<sub>Made with ♥ by wavoflo</sub>
-
+<sub>© wavoflo · Released under GPLv3</sub>
 </div>
