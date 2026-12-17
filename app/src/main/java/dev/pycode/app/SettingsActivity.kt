@@ -168,8 +168,15 @@ class SettingsActivity : AppCompatActivity() {
                 info("Android", Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")")
                 group("Help")
                 link("Report a problem", "Send us an email with your device info") { Report.send(this) }
-                group("Licenses")
-                info("Open source", "CodeHub: MIT. CodeMirror 6: MIT. Chaquopy: MIT (Python: PSF License). AndroidX, Material Components, Room: Apache 2.0. Poppins font: SIL Open Font License.")
+                group("Team")
+                info("wavoflo", "CodeHub is developed by Sakib Ahammed and Akhil Rashed under wavoflo.")
+                link("Sakib Ahammed", "github.com/skb7z") { openLink("https://github.com/skb7z") }
+                link("Akhil Rashed", "github.com/Akhil12") { openLink("https://github.com/Akhil12") }
+                group("License")
+                info("GNU GPL v3.0", "This project is licensed under the GNU General Public License v3.0 (GPLv3). See the LICENSE file for the full license text.")
+                link("Contact", "For questions or licensing inquiries: wavoflo@gmail.com") { openLink("mailto:wavoflo@gmail.com") }
+                group("Third-party notices")
+                info("Open-source components", "CodeMirror 6: MIT. Chaquopy: MIT (Python: PSF License). AndroidX, Material Components, Room: Apache 2.0. Poppins font: SIL Open Font License.")
             }
         }
     }
@@ -242,6 +249,7 @@ class SettingsActivity : AppCompatActivity() {
     private fun link(t: String, sub: String, click: () -> Unit) = addRow(line(t, sub, label(this, "›", 22f, R.color.text_secondary), click))
     private fun action(t: String, value: String, click: () -> Unit) = addRow(line(t, "", if (value.isEmpty()) label(this, "›", 22f, R.color.text_secondary) else label(this, value, 13f, R.color.text_secondary), click))
     private fun info(t: String, v: String) = addRow(line(t, v, null, null))
+    private fun openLink(u: String) { try { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(u))) } catch (_: Exception) { toast("No app found to open this link") } }
 
     private fun themeRow(name: String) {
         val c = Themes.colors(name)
