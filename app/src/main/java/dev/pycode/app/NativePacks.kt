@@ -35,14 +35,14 @@ object NativePacks {
 
     val catalog = listOf(
         NativePack("clang", "Clang", "C and C++ compiler", listOf(Lang.C, Lang.CPP), "clang-android-arm64.zip",
-            sha256 = "273956d3b640b6b3ebdbf32c136e2e28ee2fbe2bfddfcd5468169fe0f0b31d94", download = "202 MB"),
+            sha256 = "d9e5cbfa3838d5fc3de4c226ed6e3b27cd1232c434f9387d92a8cff8afa16934", download = "202 MB"),
         // if a pack is built again, its sha256 here must be updated too
         NativePack("node", "TypeScript", "Run .ts files (Node.js)", listOf(Lang.TS), "node-android-arm64.zip",
-            sha256 = "480d4559658b913218790ec4addb69eb217902f259ac0bbbf4a3d473cba52b9a", download = "72 MB"),
+            sha256 = "70845fe6d18fe40e99f01f84c0bbb8f3e4edfdd2891a2ef42d4664e6a63866d3", download = "72 MB"),
         NativePack("lua", "Lua", "Lua interpreter", listOf(Lang.LUA), "lua-android-arm64.zip",
-            sha256 = "75ac3a4f51f2cc67428ac62760c68a6df37e6c4da75aeadd02a566850e64f108", download = "836 KB"),
+            sha256 = "70845fe6d18fe40e99f01f84c0bbb8f3e4edfdd2891a2ef42d4664e6a63866d3", download = "836 KB"),
         NativePack("php", "PHP", "PHP interpreter", listOf(Lang.PHP), "php-android-arm64.zip",
-            sha256 = "982ef8900220abb5c9fdaf816f90c5afffec818539ae85145150af9902ffa4e6", download = "85 MB"),
+            sha256 = "fbdae46f227c1b780a519dc101c4456e6666791d0da8d97dad93f563abfa7318", download = "85 MB"),
     )
 
     fun root(c: Context) = File(c.filesDir, "cpacks").apply { mkdirs() }
