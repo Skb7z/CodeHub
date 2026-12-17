@@ -1,1 +1,30 @@
-
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<style>
+  :root { --fs: 14px; --lh: 1.4; --ff: monospace; --ac-fs: 14px; --ac-rows: 8; --exec: #173B55; --errbg: rgba(255,85,85,.28); --guide: rgba(139,148,158,.28); --cursorw: 2px; }
+  html, body { height: 100%; margin: 0; background: #0D1117; overflow: hidden; -webkit-tap-highlight-color: transparent; }
+  #editor { height: 100%; }
+  .cm-editor { height: 100%; }
+  .cm-scroller { overflow: auto; font-family: var(--ff) !important; }
+  .cm-content, .cm-gutters { font-size: var(--fs); line-height: var(--lh); }
+  .cm-cursor { border-left-width: var(--cursorw) !important; }
+  .cm-exec-line { background-color: var(--exec) !important; }
+  .cm-err-line { background-color: var(--errbg) !important; }
+  .cm-bp-gutter { width: 16px; cursor: pointer; }
+  .bp-dot { width: 10px; height: 10px; border-radius: 50%; background: #FF5555; margin: 6px 3px 0 3px; }
+  .cm-tooltip-autocomplete { font-size: var(--ac-fs); }
+  .cm-tooltip-autocomplete > ul { max-height: calc(var(--ac-rows) * 2.6em) !important; font-family: var(--ff); }
+  .cm-gutters, .cm-colorSwatch, .cm-bp-gutter, .cm-panels, #ctxmenu { -webkit-user-select: none; user-select: none; }
+  #ctxmenu { position: fixed; z-index: 99; display: none; flex-wrap: nowrap; overflow-x: auto; background: #161B22; border: 1px solid #30363D; border-radius: 9px; padding: 2px; box-shadow: 0 4px 16px rgba(0,0,0,.55); font: 13px sans-serif; color: #E6EDF3; max-width: calc(100vw - 16px); box-sizing: border-box; }
+  #ctxmenu div { padding: 7px 11px; border-radius: 6px; white-space: nowrap; flex: 0 0 auto; } #ctxmenu div:active { background: #193B63; }
+</style>
+</head>
+<body>
+<div id="editor"></div>
+<div id="ctxmenu"></div>
+<script src="bundle.js"></script>
+</body>
+</html>
