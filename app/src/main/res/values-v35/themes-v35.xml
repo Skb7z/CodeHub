@@ -1,0 +1,7 @@
+<resources>
+    <!-- Android 15 draws apps behind the status and navigation bars by default and some phones get that wrong.
+         Opt out, so the system keeps the app clear of the bars (works for apps that target Android 15). -->
+    <style name="Theme.PyCode" parent="Theme.PyCode.Base">
+        <item name="android:windowOptOutEdgeToEdgeEnforcement">true</item>
+    </style>
+</resources>
