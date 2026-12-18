@@ -5,11 +5,11 @@
 <p><strong>A complete code studio for Android.</strong><br>
 Write, run and preview code anywhere — fast, private and fully offline-capable.</p>
 
-<a href="https://github.com/Skb7z/CodeHub/releases/latest/download/CodeHub.apk"><img src="https://img.shields.io/badge/%E2%AC%87%20%20DOWNLOAD%20APK-Latest%20Version-35D6A0?style=for-the-badge&logo=android&logoColor=black&labelColor=0D1117" alt="Download CodeHub APK" height="52"></a>
+[![Download CodeHub APK][badge]][apk]
 
 <sub>One tap · Android 7.0 or newer · Free · No account · No ads</sub>
 
-<sub><a href="https://github.com/Skb7z/CodeHub/releases/latest">Release notes and older versions</a></sub>
+<sub>[Release notes and older versions][release]</sub>
 
 <p>
 <img src="https://img.shields.io/badge/Platform-Android-0D1117?style=flat-square&labelColor=0D1117&color=35D6A0" alt="Platform">
@@ -201,3 +201,15 @@ For questions or licensing inquiries, contact:
 <div align="center">
 <sub>© wavoflo · Released under GPLv3</sub>
 </div>
+
+<!--
+  ┌──────────────────────────────────────────────────────────────┐
+  │  UPDATING THE DOWNLOAD LINK                                  │
+  │  After every new build, change the number "build-5" below    │
+  │  (two lines) to the new build number, e.g. build-6.          │
+  │  Nothing else in this file needs to change.                  │
+  └──────────────────────────────────────────────────────────────┘
+-->
+[apk]: https://github.com/Skb7z/CodeHub/releases/download/build-5/CodeHub.apk
+[release]: https://github.com/Skb7z/CodeHub/releases/tag/build-5
+[badge]: https://img.shields.io/badge/%E2%AC%87%20%20DOWNLOAD%20APK-Latest%20Version-35D6A0?style=for-the-badge&logo=android&logoColor=black&labelColor=0D1117
