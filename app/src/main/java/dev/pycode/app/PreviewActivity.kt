@@ -32,7 +32,9 @@ class PreviewActivity : AppCompatActivity() {
         bar.addView(titles, LinearLayout.LayoutParams(0, WRAP, 1f))
         bar.addView(btn("⟳") { consoleBox.text = ""; pane.reload() }, LinearLayout.LayoutParams(dp(48), dp(52)))
         bar.addView(btn(">_") { consoleScroll.visibility = if (consoleScroll.visibility == View.VISIBLE) View.GONE else View.VISIBLE }, LinearLayout.LayoutParams(dp(48), dp(52)))
-        bar.addView(btn("⋮") { moreMenu(it) }, LinearLayout.LayoutParams(dp(40), dp(52)))
+        val moreBtn = btn("⋮") { }
+        moreBtn.setOnClickListener { moreMenu(moreBtn) }
+        bar.addView(moreBtn, LinearLayout.LayoutParams(dp(40), dp(52)))
         col.addView(bar, LinearLayout.LayoutParams(MATCH, dp(52)))
 
         pane = PreviewPane(this, false) { level, text -> log(level, text) }

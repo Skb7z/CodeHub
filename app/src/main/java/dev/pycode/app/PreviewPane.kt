@@ -59,7 +59,7 @@ class PreviewPane(private val act: AppCompatActivity, private val miniature: Boo
                 AlertDialog.Builder(act).setMessage(msg).setView(et).setPositiveButton("OK") { _, _ -> r.confirm(et.text.toString()) }.setNegativeButton("Cancel") { _, _ -> r.cancel() }.setOnCancelListener { r.cancel() }.show(); return true
             }
         }
-        addView(web, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        addView(web, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
     }
 
     fun load(projectRoot: File, file: String) {
@@ -94,7 +94,7 @@ class PreviewPane(private val act: AppCompatActivity, private val miniature: Boo
             miniature -> { vw = d.widthPixels; vh = d.heightPixels; s = minOf(w.toFloat() / vw, h.toFloat() / vh) }
             else -> { vw = w; vh = h; s = 1f }
         }
-        val lp = LayoutParams(vw, vh, Gravity.TOP or Gravity.START)
+        val lp = FrameLayout.LayoutParams(vw, vh, Gravity.TOP or Gravity.START)
         post {
             web.layoutParams = lp
             web.pivotX = 0f; web.pivotY = 0f; web.scaleX = s; web.scaleY = s
