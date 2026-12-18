@@ -111,7 +111,7 @@ class SettingsActivity : AppCompatActivity() {
                 group("Run output")
                 stepper("Font size", "Size of the output text", "termFontSize", 14, 8, 28, 1, { "$it px" })
                 toggle("Clear before each run", "Start with an empty output every time", "clearOnRun", true)
-                toggle("Split view", "Show the output under the editor instead of a full page", "splitDefault", false)
+                toggle("Script view", "Show the output above your code (side by side when the phone is turned), so you see both at once", "splitDefault", false)
             }
             "Files" -> {
                 group("Saving")
@@ -135,7 +135,7 @@ class SettingsActivity : AppCompatActivity() {
                 toggle("Keep SQL data between runs", "Save the SQLite database inside the project instead of starting empty", "sqlPersist", false)
                 group("Debugger")
                 toggle("Stop on the first line", "Pause at the start when debugging", "debugStopOnEntry", false)
-                info("How to debug", "Press Ctrl+F5 on a keyboard. Normal Run does not trace lines.")
+                info("How to debug", "Open the ⋮ menu and choose Run & Debug, or press Ctrl+F5 on a keyboard. Normal Run does not trace lines.")
             }
             "Packages" -> {
                 val pi = try { JSONObject(Python.getInstance().getModule("pycode_runner").callAttr("python_info").toString()) } catch (_: Throwable) { JSONObject() }
@@ -171,7 +171,7 @@ class SettingsActivity : AppCompatActivity() {
                 group("Team")
                 info("wavoflo", "CodeHub is developed by Sakib Ahammed and Akhil Rashed under wavoflo.")
                 link("Sakib Ahammed", "github.com/skb7z") { openLink("https://github.com/skb7z") }
-                link("Akhil Rashed", "github.com/Akhil12") { openLink("https://github.com/Akhil12") }
+                link("Akhil Rashed", "github.com/akhil-rashed") { openLink("https://github.com/akhil-rashed") }
                 group("License")
                 info("GNU GPL v3.0", "This project is licensed under the GNU General Public License v3.0 (GPLv3). See the LICENSE file for the full license text.")
                 link("Contact", "For questions or licensing inquiries: wavoflo@gmail.com") { openLink("mailto:wavoflo@gmail.com") }

@@ -40,7 +40,7 @@ object NativePacks {
         NativePack("node", "TypeScript", "Run .ts files (Node.js)", listOf(Lang.TS), "node-android-arm64.zip",
             sha256 = "70845fe6d18fe40e99f01f84c0bbb8f3e4edfdd2891a2ef42d4664e6a63866d3", download = "72 MB"),
         NativePack("lua", "Lua", "Lua interpreter", listOf(Lang.LUA), "lua-android-arm64.zip",
-            sha256 = "70845fe6d18fe40e99f01f84c0bbb8f3e4edfdd2891a2ef42d4664e6a63866d3", download = "836 KB"),
+            sha256 = "0dcab3def2e0f5e8a7d31664732884bab4bea3bede4938ee5519c4cfbeaba92c", download = "836 KB"),
         NativePack("php", "PHP", "PHP interpreter", listOf(Lang.PHP), "php-android-arm64.zip",
             sha256 = "fbdae46f227c1b780a519dc101c4456e6666791d0da8d97dad93f563abfa7318", download = "85 MB"),
     )

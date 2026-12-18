@@ -1,0 +1,149 @@
+package dev.pycode.app
+
+import android.annotation.SuppressLint
+import android.app.AlertDialog
+import android.graphics.Color
+import android.net.Uri
+import android.view.Gravity
+import android.webkit.*
+import android.widget.EditText
+import android.widget.FrameLayout
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+import dev.pycode.app.data.Prefs
+import java.io.ByteArrayInputStream
+import java.io.File
+import java.io.FileInputStream
+
+/**
+ * A live web page (HTML / CSS / JavaScript) that can sit inside any screen. Project files are served from the project folder,
+ * so <link> and <script src> work with relative paths.
+ *
+ * [miniature] = true (Script view): the page is drawn on a virtual full-size screen and shrunk to fit the panel, so the whole design
+ * is visible without scrolling. There is no pinch zoom in that mode.
+ * "Desktop Mode" does the same with a 1280 px wide screen, like a desktop browser.
+ */
+@SuppressLint("SetJavaScriptEnabled")
+class PreviewPane(private val act: AppCompatActivity, private val miniature: Boolean, private val log: (String, String) -> Unit) : FrameLayout(act) {
+    val web = WebView(act)
+    private var root = File("")
+    private var rel = "index.html"
+    private var scriptMode = false
+    private val host = "https://codehub.local/"
+    private val mobileUa: String = web.settings.userAgentString
+    var desktop: Boolean = Prefs.bool("previewDesktop", false); private set
+
+    init {
+        setBackgroundColor(ContextCompat.getColor(act, R.color.bg_main))
+        web.setBackgroundColor(Color.WHITE)
+        with(web.settings) {
+            javaScriptEnabled = true; domStorageEnabled = true; allowFileAccess = false; allowContentAccess = false
+            mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE; mediaPlaybackRequiresUserGesture = false
+            useWideViewPort = true; loadWithOverviewMode = true
+            builtInZoomControls = !miniature; displayZoomControls = false; setSupportZoom(!miniature)
+        }
+        applyAgent()
+        web.webViewClient = object : WebViewClient() {
+            override fun shouldInterceptRequest(v: WebView, r: WebResourceRequest): WebResourceResponse? = serve(r.url)
+            override fun onReceivedError(v: WebView, r: WebResourceRequest, e: WebResourceError) { if (r.isForMainFrame) log("error", "Could not load ${r.url}: ${e.description}") }
+        }
+        web.webChromeClient = object : WebChromeClient() {
+            override fun onConsoleMessage(m: ConsoleMessage): Boolean {
+                val lvl = when (m.messageLevel()) { ConsoleMessage.MessageLevel.ERROR -> "error"; ConsoleMessage.MessageLevel.WARNING -> "warn"; else -> "log" }
+                log(lvl, m.message() + (if (lvl == "error" && m.lineNumber() > 0) "   (line ${m.lineNumber()})" else "")); return true
+            }
+            override fun onJsAlert(v: WebView, url: String?, msg: String?, r: JsResult): Boolean { AlertDialog.Builder(act).setMessage(msg).setPositiveButton("OK") { _, _ -> r.confirm() }.setOnCancelListener { r.cancel() }.show(); return true }
+            override fun onJsConfirm(v: WebView, url: String?, msg: String?, r: JsResult): Boolean { AlertDialog.Builder(act).setMessage(msg).setPositiveButton("OK") { _, _ -> r.confirm() }.setNegativeButton("Cancel") { _, _ -> r.cancel() }.setOnCancelListener { r.cancel() }.show(); return true }
+            override fun onJsPrompt(v: WebView, url: String?, msg: String?, def: String?, r: JsPromptResult): Boolean {
+                val et = EditText(act).apply { setText(def ?: ""); setSingleLine() }
+                AlertDialog.Builder(act).setMessage(msg).setView(et).setPositiveButton("OK") { _, _ -> r.confirm(et.text.toString()) }.setNegativeButton("Cancel") { _, _ -> r.cancel() }.setOnCancelListener { r.cancel() }.show(); return true
+            }
+        }
+        addView(web, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+    }
+
+    fun load(projectRoot: File, file: String) {
+        root = projectRoot; rel = file
+        scriptMode = rel.substringAfterLast('.', "").lowercase() in setOf("js", "mjs", "cjs")
+        web.loadUrl(host + (if (scriptMode) "__script__.html" else Uri.encode(rel, "/")))
+    }
+    fun reload() = web.reload()
+    fun destroy() = web.destroy()
+    val isScript: Boolean get() = scriptMode
+    val fileName: String get() = rel
+
+    fun setDesktop(on: Boolean) {
+        if (on == desktop) return
+        desktop = on; Prefs.set("previewDesktop", on)
+        applyAgent(); applyScale(width, height); web.reload()
+    }
+
+    private fun applyAgent() {
+        web.settings.userAgentString = if (desktop) mobileUa.replace(Regex("\\(Linux; Android[^)]*\\)"), "(X11; Linux x86_64)").replace(" Mobile", "") else mobileUa
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) { super.onSizeChanged(w, h, ow, oh); applyScale(w, h) }
+
+    /** Shows the page on a virtual screen (device-sized or 1280 px wide) and shrinks it to fit this panel. */
+    private fun applyScale(w: Int, h: Int) {
+        if (w <= 0 || h <= 0) return
+        val d = resources.displayMetrics
+        val vw: Int; val vh: Int; val s: Float
+        when {
+            desktop -> { vw = (1280 * d.density).toInt(); vh = (vw.toLong() * h / w).toInt(); s = w.toFloat() / vw }
+            miniature -> { vw = d.widthPixels; vh = d.heightPixels; s = minOf(w.toFloat() / vw, h.toFloat() / vh) }
+            else -> { vw = w; vh = h; s = 1f }
+        }
+        val lp = LayoutParams(vw, vh, Gravity.TOP or Gravity.START)
+        post {
+            web.layoutParams = lp
+            web.pivotX = 0f; web.pivotY = 0f; web.scaleX = s; web.scaleY = s
+            web.translationX = (w - vw * s) / 2f; web.translationY = (h - vh * s) / 2f
+        }
+    }
+
+    /** "Screen Resolution": Default (Device) or Desktop Mode. */
+    fun resolutionDialog(onDone: () -> Unit = {}) {
+        val items = arrayOf("Default (Device)", "Desktop Mode")
+        AlertDialog.Builder(act).setTitle("Screen Resolution")
+            .setSingleChoiceItems(items, if (desktop) 1 else 0) { d, which -> setDesktop(which == 1); d.dismiss(); onDone() }
+            .setNegativeButton("Cancel", null).show()
+    }
+
+    /** Maps https://codehub.local/<path> to files of the project; everything else loads from the internet as usual. */
+    private fun serve(u: Uri): WebResourceResponse? {
+        if (u.host != "codehub.local") return null
+        val path = Uri.decode(u.path ?: "/").trimStart('/').ifEmpty { rel }
+        if (scriptMode && path == "__script__.html") {
+            val src = File(root, rel).let { try { it.readText() } catch (_: Exception) { "" } }
+            val module = rel.endsWith(".mjs") || Regex("(?m)^\\s*(import|export)\\s").containsMatchIn(src)
+            val sys = JsLibs.systemDir(act)
+            val libs = JsLibs.systemFiles(sys).joinToString("") { if (it.endsWith(".css")) "<link rel=\"stylesheet\" href=\"/libs/$it\">" else "<script src=\"/libs/$it\"></script>" }
+            val page = "<!DOCTYPE html><html><head>" + ConsoleShim.tag(act) + "<meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>$rel</title></head>" +
+                "<body style=\"font-family:sans-serif;padding:16px;color:#555\"><p><b>$rel</b> is running.<br>Open the console to see <code>console.log</code> output.</p>" +
+                libs + "<script ${if (module) "type=\"module\" " else ""}src=\"/${Uri.encode(rel, "/")}\"></script></body></html>"
+            return WebResourceResponse("text/html", "utf-8", 200, "OK", mapOf("Cache-Control" to "no-store"), ByteArrayInputStream(page.toByteArray()))
+        }
+        // a file in the project wins; otherwise libs/... comes from the app-wide installed libraries
+        val base = if (path.startsWith("libs/") && !File(root, path).isFile) JsLibs.systemDir(act) else root
+        val f = File(base, path).let { try { it.canonicalFile } catch (_: Exception) { it } }
+        val headers = mapOf("Access-Control-Allow-Origin" to "*", "Cache-Control" to "no-store")
+        if (path == "favicon.ico" && !File(root, path).isFile) return WebResourceResponse("image/x-icon", null, 204, "No Content", headers, ByteArrayInputStream(ByteArray(0)))
+        if (!f.path.startsWith(base.canonicalPath + File.separator) || !f.isFile) {
+            val msg = "File not found: /$path"; log("error", msg)
+            return WebResourceResponse("text/plain", "utf-8", 404, "Not Found", headers, ByteArrayInputStream(msg.toByteArray()))
+        }
+        if (f.extension.lowercase() in setOf("html", "htm")) {   // HTML pages get the console formatter first, so console.log(object) is readable
+            val html = try { ConsoleShim.inject(act, f.readText()) } catch (_: Exception) { null }
+            if (html != null) return WebResourceResponse("text/html", "utf-8", 200, "OK", headers, ByteArrayInputStream(html.toByteArray()))
+        }
+        val mt = mime(f)
+        return WebResourceResponse(mt, if (mt.startsWith("text/") || mt.contains("javascript") || mt.contains("json")) "utf-8" else null, 200, "OK", headers, FileInputStream(f))
+    }
+
+    private fun mime(f: File): String = when (f.extension.lowercase()) {
+        "html", "htm" -> "text/html"; "css" -> "text/css"; "js", "mjs", "cjs" -> "text/javascript"; "json" -> "application/json"; "svg" -> "image/svg+xml"
+        "txt", "md", "csv" -> "text/plain"; "wasm" -> "application/wasm"
+        else -> MimeTypeMap.getSingleton().getMimeTypeFromExtension(f.extension.lowercase()) ?: "application/octet-stream"
+    }
+}

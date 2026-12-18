@@ -45,7 +45,7 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
         const val M_NEW = 1; const val M_OPEN = 2; const val M_PROJECT = 3; const val M_RUN = 4; const val M_SAVE = 5; const val M_SAVEAS = 6
         const val M_SPLIT = 7; const val M_TERM = 8; const val M_DEBUG = 9; const val M_FIND = 10; const val M_REPLACE = 11; const val M_GOTO = 12
         const val M_FORMAT = 13; const val M_PALETTE = 14; const val M_PKGS = 15; const val M_SETTINGS = 16; const val M_RECENT = 17
-        const val M_ENTRY = 18; const val M_EXPORT_FILE = 19; const val M_SHORTCUTS = 20; const val M_FOLD = 21; const val M_UNDO = 22; const val M_REDO = 23; const val M_REPORT = 24; const val M_COLOR = 25
+        const val M_ENTRY = 18; const val M_EXPORT_FILE = 19; const val M_SHORTCUTS = 20; const val M_FOLD = 21; const val M_UNDO = 22; const val M_REDO = 23; const val M_REPORT = 24; const val M_COLOR = 25; const val M_MORE = 26
     }
 
     private lateinit var ws: Workspace
@@ -82,6 +82,14 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
     private val panelTabs = HashMap<String, TextView>()
     private var panelMode = "term"
     private var termVisible = false
+    private lateinit var previewPane: PreviewPane
+    private lateinit var webToggle: TextView
+    private lateinit var resChip: TextView
+    private var webShown = false      // Script view: the page is shown in the output panel instead of the text output
+    private var paneLoaded = false
+    private var bodyMode = ""         // "std" | "col" (output above, code below) | "row" (code left, output right)
+    private val hubQueue = java.util.ArrayDeque<() -> Unit>()
+    private var hubContinue = false   // a later part of a .hub run: keep the output of the earlier parts
     private var runStatus = ""
     @Volatile private var remoteRunning = false
     private val busy: Boolean get() = exec.running || remoteRunning
@@ -140,6 +148,7 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
     override fun onPause() { super.onPause(); if (::editor.isInitialized) { saveSession(); tabs.filter { it.dirty }.forEach { t -> editor.getText(t.id) { writeRecovery(t, it) } } } }
     override fun onDestroy() {
         super.onDestroy()
+        if (::previewPane.isInitialized) previewPane.destroy()
         if (::editor.isInitialized) (getSystemService(Context.INPUT_SERVICE) as InputManager).unregisterInputDeviceListener(this)
     }
 
@@ -190,9 +199,11 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
                     MotionEvent.ACTION_DOWN -> true
                     MotionEvent.ACTION_MOVE -> {
                         val loc = IntArray(2); body.getLocationOnScreen(loc)
-                        setRatio(((e.rawY - loc[1]) / body.height).coerceIn(0.15f, 0.85f)); true
+                        // share of the code editor: code is on the left (side by side) or at the bottom (output above)
+                        val r = if (bodyMode == "row") (e.rawX - loc[0]) / body.width else 1f - (e.rawY - loc[1]) / body.height
+                        setRatio(r.coerceIn(0.15f, 0.85f)); true
                     }
-                    MotionEvent.ACTION_UP -> { Prefs.set("splitRatio", (currentRatio() * 100).toInt()); true }
+                    MotionEvent.ACTION_UP -> { Prefs.set("splitRatio2", (currentRatio() * 100).toInt()); true }
                     else -> false
                 }
             }
@@ -238,9 +249,12 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
         for ((k, t) in listOf("term" to "Output", "vars" to "Variables", "stack" to "Call Stack", "watch" to "Watch")) {
             val c = chip(t) { setPanelMode(k) }; panelTabs[k] = c; c.visibility = View.GONE; termHeader.addView(c)   // shown only while debugging
         }
-        termHeader.addView(chip("Run again") { lastRun?.invoke() ?: toast("Nothing to run yet") }.apply { setTextColor(color(R.color.accent)) })
+        termHeader.addView(chip("Run again") { hubQueue.clear(); hubContinue = false; lastRun?.invoke() ?: toast("Nothing to run yet") }.apply { setTextColor(color(R.color.accent)) })
         termHeader.addView(chip("Stop") { stopRun() }.apply { setTextColor(color(R.color.error)) })
         termHeader.addView(chip("Clear") { terminal.clear() })
+        webToggle = chip("Console") { webShown = !webShown; updateWebToggle(); setPanelMode("term") }.apply { visibility = View.GONE }
+        resChip = chip("Screen") { previewPane.resolutionDialog() }.apply { visibility = View.GONE }
+        termHeader.addView(webToggle); termHeader.addView(resChip)
         hs.addView(termHeader); termPanel.addView(hs, lp(MATCH, WRAP))
 
         val dbgScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; visibility = View.GONE; setBackgroundColor(color(R.color.bg_main)) }
@@ -254,7 +268,11 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
         terminal = TerminalView(this)
         debugPanel = DebugPanel(this, { f, l -> showLocation(f, l, 0) }, { addWatchDialog() }, { removeWatch(it) })
         debugPanel.visibility = View.GONE
+        previewPane = PreviewPane(this, true) { lvl, text ->
+            runOnUiThread { terminal.append(text + "\n", when (lvl) { "error" -> TerminalView.STDERR; "warn" -> "warn"; else -> TerminalView.STDOUT }) }
+        }.apply { visibility = View.GONE }
         frame.addView(terminal, FrameLayout.LayoutParams(MATCH, MATCH)); frame.addView(debugPanel, FrameLayout.LayoutParams(MATCH, MATCH))
+        frame.addView(previewPane, FrameLayout.LayoutParams(MATCH, MATCH))
         termPanel.addView(frame, lp(MATCH, 0, 1f))
 
         inputRow = linear(this, false).apply { visibility = View.GONE; setBackgroundColor(color(R.color.bg_secondary)); pad(6, 4, 6, 4) }
@@ -465,9 +483,7 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
             m.add(0, id, id, t).also { if (icon != null) it.setIcon(icon); it.setShowAsAction(show) }
         add(M_RUN, if (busy) "Stop" else "Run", if (busy) R.drawable.ic_stop else R.drawable.ic_play, MenuItem.SHOW_AS_ACTION_ALWAYS)
         add(M_NEW, "New File", R.drawable.ic_add, MenuItem.SHOW_AS_ACTION_IF_ROOM)
-        add(M_UNDO, "Undo", R.drawable.ic_undo); add(M_REDO, "Redo", R.drawable.ic_redo)
-        add(M_FIND, "Search", R.drawable.ic_search); add(M_GOTO, "Go to line", R.drawable.ic_goto)
-        add(M_COLOR, "Color Picker", R.drawable.ic_m_color)
+        add(M_MORE, "More", R.drawable.ic_more_vert, MenuItem.SHOW_AS_ACTION_ALWAYS)   // opens the scrollable menu (showMoreMenu)
         // show the icons next to the overflow items
         (m as? androidx.appcompat.view.menu.MenuBuilder)?.setOptionalIconsVisible(true)
     }
@@ -477,7 +493,11 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
             M_RUN -> if (busy) stopRun() else perform(Act.RUN)
             M_SAVE -> perform(Act.SAVE); M_SAVEAS -> perform(Act.SAVE_AS); M_NEW -> perform(Act.NEW); M_OPEN -> perform(Act.OPEN)
             M_PROJECT -> projectMenu(); M_RECENT -> recentDialog()
-            M_SPLIT -> { Prefs.set("splitDefault", !Prefs.bool("splitDefault", false)); buildMenu(); applyLayout() }
+            M_MORE -> showMoreMenu()
+            M_SPLIT -> {
+                val on = !Prefs.bool("splitDefault", false); Prefs.set("splitDefault", on); buildMenu(); applyLayout()
+                toast(if (on) "Script view on - press Run to see the output above your code" else "Script view off")
+            }
             M_TERM -> showTerminal(!termVisible); M_DEBUG -> perform(Act.DEBUG); M_ENTRY -> runEntry()
             M_FIND -> perform(Act.FIND); M_REPLACE -> perform(Act.REPLACE); M_GOTO -> perform(Act.GOTO); M_FORMAT -> perform(Act.FORMAT)
             M_REPORT -> Report.send(this); M_FOLD -> editor.cmd("foldAll"); M_UNDO -> perform(Act.UNDO); M_REDO -> perform(Act.REDO)
@@ -487,6 +507,35 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
             M_SETTINGS -> startActivity(Intent(this, SettingsActivity::class.java))
         }
         return true
+    }
+
+    /** The 3-dot menu: a rounded list without an outline that scrolls when it is taller than about five rows. */
+    private fun showMoreMenu() {
+        val rows = listOf(
+            Triple(R.drawable.ic_search, "Search", M_FIND), Triple(R.drawable.ic_goto, "Go to line", M_GOTO),
+            Triple(R.drawable.ic_undo, "Undo", M_UNDO), Triple(R.drawable.ic_redo, "Redo", M_REDO),
+            Triple(R.drawable.ic_m_color, "Color Picker", M_COLOR),
+            Triple(R.drawable.ic_m_bug, "Run & Debug", M_DEBUG), Triple(R.drawable.ic_terminal, "Script view", M_SPLIT))
+        val holder = arrayOfNulls<PopupWindow>(1)
+        val col = linear(this)
+        for ((icon, title, id) in rows) {
+            val row = linear(this, false).apply {
+                gravity = Gravity.CENTER_VERTICAL; pad(16, 0, 18, 0); isClickable = true
+                setOnClickListener { holder[0]?.dismiss(); onMenu(id) }
+            }
+            row.addView(ImageView(this).apply { setImageResource(icon) }, lp(dp(22), dp(22)))
+            row.addView(label(this, title, 15f).apply { pad(16, 0, 0, 0) }, lp(0, WRAP, 1f))
+            if (id == M_SPLIT) row.addView(label(this, if (Prefs.bool("splitDefault", false)) "On" else "Off", 13f, R.color.accent).apply { setTypeface(typeface, Typeface.BOLD) })
+            col.addView(row, lp(MATCH, dp(50)))
+        }
+        val sv = ScrollView(this).apply { isVerticalScrollBarEnabled = false; setPadding(0, dp(6), 0, dp(6)); clipToPadding = false; addView(col) }
+        val h = minOf(dp(50) * rows.size, dp(235)) + dp(12)
+        val pw = PopupWindow(sv, dp(230), h, true).apply {
+            setBackgroundDrawable(GradientDrawable().apply { cornerRadius = dp(16).toFloat(); setColor(color(R.color.bg_secondary)) })
+            elevation = dp(10).toFloat()
+        }
+        holder[0] = pw
+        pw.showAsDropDown(toolbar, -dp(8), -dp(8), Gravity.END)
     }
 
     private fun perform(a: Act): Boolean {
@@ -604,23 +653,48 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
         status.textSize = if (land) 10.5f else 11f; status.setPadding(dp(10), dp(if (land) 1 else 3), dp(10), dp(if (land) 1 else 3))
         if (::titleText.isInitialized) setTitleMode(page)
         buildExtraKeysVisibility()
+        configureBody(if (termVisible && split) (if (land) "row" else "col") else "std")
+        val r = Prefs.int("splitRatio2", 50) / 100f
         when {
             !termVisible -> { termPanel.visibility = View.GONE; divider.visibility = View.GONE; webView.visibility = View.VISIBLE; setRatio(1f) }
-            split -> {
-                termPanel.visibility = View.VISIBLE; divider.visibility = View.VISIBLE; webView.visibility = View.VISIBLE
-                setRatio(Prefs.int("splitRatio", 60) / 100f)
-            }
+            split -> { termPanel.visibility = View.VISIBLE; divider.visibility = View.VISIBLE; webView.visibility = View.VISIBLE; setRatio(r) }
             else -> { webView.visibility = View.GONE; divider.visibility = View.GONE; termPanel.visibility = View.VISIBLE; (termPanel.layoutParams as LinearLayout.LayoutParams).weight = 1f }
-        }
-        if (termVisible && split) {
-            val r = Prefs.int("splitRatio", 60) / 100f
-            (webView.layoutParams as LinearLayout.LayoutParams).weight = r; (termPanel.layoutParams as LinearLayout.LayoutParams).weight = 1f - r
         }
         body.requestLayout()
     }
+
+    /** Script view: output above and code below (portrait), or code on the left and output on the right (landscape). */
+    private fun configureBody(mode: String) {
+        if (mode == bodyMode) return
+        bodyMode = mode
+        body.removeView(webView); body.removeView(divider); body.removeView(termPanel)
+        val r = Prefs.int("splitRatio2", 50) / 100f
+        when (mode) {
+            "row" -> {
+                body.orientation = LinearLayout.HORIZONTAL
+                body.addView(webView, lp(0, MATCH, r)); body.addView(divider, lp(dp(12), MATCH)); body.addView(termPanel, lp(0, MATCH, 1f - r))
+            }
+            "col" -> {
+                body.orientation = LinearLayout.VERTICAL
+                body.addView(termPanel, lp(MATCH, 0, 1f - r)); body.addView(divider, lp(MATCH, dp(12))); body.addView(webView, lp(MATCH, 0, r))
+            }
+            else -> {
+                body.orientation = LinearLayout.VERTICAL
+                body.addView(webView, lp(MATCH, 0, 1f)); body.addView(divider, lp(MATCH, dp(12))); body.addView(termPanel, lp(MATCH, 0, 0.4f))
+            }
+        }
+    }
+    private fun updateWebToggle() {
+        if (!::webToggle.isInitialized) return
+        webToggle.visibility = if (paneLoaded) View.VISIBLE else View.GONE
+        resChip.visibility = if (paneLoaded && webShown) View.VISIBLE else View.GONE
+        webToggle.text = if (webShown) "Console" else "Page"
+    }
+    private fun showOutputText() { webShown = false; updateWebToggle() }
     private fun setPanelMode(m: String) {
         panelMode = m
-        terminal.visibility = if (m == "term") View.VISIBLE else View.GONE
+        terminal.visibility = if (m == "term" && !webShown) View.VISIBLE else View.GONE
+        previewPane.visibility = if (m == "term" && webShown) View.VISIBLE else View.GONE
         debugPanel.visibility = if (m == "term") View.GONE else View.VISIBLE
         if (m != "term") debugPanel.setMode(m)
         panelTabs.forEach { (k, v) -> v.setTextColor(color(if (k == m) R.color.accent else R.color.text)) }
@@ -1035,7 +1109,7 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
         data class Cmd(val title: String, val hint: String, val run: () -> Unit)
         val cmds = ArrayList<Cmd>()
         Act.values().forEach { a -> if (a != Act.PALETTE) cmds += Cmd(a.title, Shortcuts.combo(a), { perform(a) }) }
-        cmds += Cmd("Toggle Split View", "", { onMenu(M_SPLIT) }); cmds += Cmd("Toggle Terminal", "", { showTerminal(!termVisible) })
+        cmds += Cmd("Toggle Script View", "", { onMenu(M_SPLIT) }); cmds += Cmd("Toggle Terminal", "", { showTerminal(!termVisible) })
         cmds += Cmd("Run project entry point", "", { runEntry() }); cmds += Cmd("Clear Terminal", "", { terminal.clear() })
         cmds += Cmd("Stop execution", "", { stopRun() }); cmds += Cmd("Package Manager", "", { onMenu(M_PKGS) }); cmds += Cmd("Settings", "", { onMenu(M_SETTINGS) })
         cmds += Cmd("Keyboard shortcuts", "", { onMenu(M_SHORTCUTS) }); cmds += Cmd("Recent files", "", { recentDialog() })
@@ -1068,6 +1142,7 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
     }
 
     private fun runCurrent(debug: Boolean) {
+        hubQueue.clear(); hubContinue = false
         val t = current ?: run { toast("Open a file first"); return }
         val lang = Lang.of(t.name)
         if (!lang.runnable) { toast("A ${lang.label} file cannot be run. Open a .py, .html, .js, .sql, .c or .cpp file."); return }
@@ -1106,12 +1181,17 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
     }
 
     /** Language name for the editor. ".hub" files get the colours of what they contain, but never suggestions. */
-    private fun editorLang(name: String, text: String): String { val l = Lang.of(name); return if (l == Lang.AUTO) "auto:" + Lang.detect(text).id else l.id }
+    private fun editorLang(name: String, text: String): String {
+        val l = Lang.of(name)
+        return if (l == Lang.AUTO) (if (Hub.hasBlocks(text)) "auto:html" else "auto:" + Lang.detect(text).id) else l.id
+    }
 
     /** ".hub" (any language): find out what the code is, then run it that way (page, script, SQL or Python). */
     private fun runAuto(file: File, cwd: File, root: File, debug: Boolean, tab: Tab?) {
         if (debug) { toast("Debugging works for .py files only"); return }
         val text = try { file.readText() } catch (e: Exception) { toast("Cannot read the file: ${e.message}"); return }
+        val blocks = Hub.parse(text)
+        if (blocks.isNotEmpty()) { runHub(file, cwd, root, tab, blocks); return }
         val lang = Lang.detect(text)
         if (lang == Lang.CSS) { toast("This is only CSS. Write some HTML too, then run again."); return }
         val ext = when (lang) { Lang.HTML -> "html"; Lang.JS -> "js"; Lang.SQL -> "sql"; else -> "py" }
@@ -1121,9 +1201,45 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
         dispatchRun(tmp, cwd, root, false, tab)
     }
 
+    /** ".hub" with tags: every part runs in its own language, one after the other; the web parts become one page at the end. */
+    private fun runHub(file: File, cwd: File, root: File, tab: Tab?, blocks: List<Hub.Block>) {
+        val steps = Hub.plan(blocks)
+        if (steps.isEmpty()) { toast("Nothing to run - put code inside a tag, for example <python> ... </python>"); return }
+        hubQueue.clear(); hubContinue = false
+        val dir = file.parentFile ?: root
+        val base = ".hub-run-" + file.nameWithoutExtension
+        steps.forEach { st ->
+            hubQueue.add {
+                val tmp = File(dir, "$base-${st.lang}.${Hub.ext(st.lang)}")
+                try { tmp.writeText(st.text) } catch (e: Exception) { toast("Cannot prepare the run: ${e.message}"); hubQueue.clear(); return@add }
+                val head = if (steps.size > 1 && st.lang != "page") "── ${Hub.label(st.lang)} ──\n" else ""
+                val first = !hubContinue
+                if (!first && head.isNotEmpty()) terminal.append("\n$head", TerminalView.INFO)
+                dispatchRun(tmp, cwd, root, false, tab)
+                if (first && head.isNotEmpty()) terminal.append(head, TerminalView.INFO)
+            }
+        }
+        hubNext()
+    }
+    private fun hubNext() {
+        val n = hubQueue.pollFirst() ?: run { hubContinue = false; return }
+        n(); hubContinue = true
+    }
+
     private fun openPreview(root: File, page: File) {
-        startActivity(Intent(this, PreviewActivity::class.java).putExtra("root", root.absolutePath)
-            .putExtra("file", page.relativeTo(root).path.replace(File.separatorChar, '/')))
+        val rel = page.relativeTo(root).path.replace(File.separatorChar, '/')
+        if (!Prefs.bool("splitDefault", false)) {   // normal run: the page opens on its own screen
+            startActivity(Intent(this, PreviewActivity::class.java).putExtra("root", root.absolutePath).putExtra("file", rel))
+            return
+        }
+        // Script view: the page lives in the output panel, shrunk so the whole design is visible
+        lastRun = { openPreview(root, page) }
+        debugRun = false
+        listOf("term", "vars", "stack", "watch").forEach { panelTabs[it]?.visibility = View.GONE }
+        paneLoaded = true; webShown = true; updateWebToggle()
+        showTerminal(true); setPanelMode("term")
+        previewPane.load(root, rel)
+        runStatus = "Preview"; updateStatus()
     }
     private fun indexHtml(root: File): File? = File(root, "index.html").takeIf { it.isFile }
         ?: root.walkTopDown().onEnter { it.name != "node_modules" && it.name != ".codehub" }.firstOrNull { it.isFile && Lang.of(it.name) == Lang.HTML }
@@ -1156,8 +1272,8 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
         lastRun = { if (!busy) rerun() }
         debugRun = false
         listOf("term", "vars", "stack", "watch").forEach { panelTabs[it]?.visibility = View.GONE }
-        showTerminal(true); setPanelMode("term")
-        if (Prefs.bool("clearOnRun", true)) terminal.clear()
+        showOutputText(); showTerminal(true); setPanelMode("term")
+        if (Prefs.bool("clearOnRun", true) && !hubContinue) terminal.clear()
         editor.clearMarks(); debugBar.visibility = View.GONE
         remoteRunning = true; runStatus = "Running…"; buildMenu(); updateStatus()
         val started = System.currentTimeMillis()
@@ -1171,6 +1287,7 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
                 val secs = "%.2f".format((System.currentTimeMillis() - started) / 1000.0)
                 terminal.append("\n[Process finished with exit code $code in $secs s]\n", if (code == 0) TerminalView.INFO else TerminalView.STDERR)
                 runStatus = "Exit code $code"; buildMenu(); updateStatus()
+                if (code == 0) hubNext() else hubQueue.clear()
             }
         }.start()
     }
@@ -1179,8 +1296,8 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
         lastRun = { if (!busy) launchRun(file, cwd, root, debug, tab) }
         debugRun = debug
         listOf("term", "vars", "stack", "watch").forEach { panelTabs[it]?.visibility = if (debug) View.VISIBLE else View.GONE }
-        showTerminal(true); setPanelMode("term"); firstPause = true
-        if (Prefs.bool("clearOnRun", true)) terminal.clear()
+        showOutputText(); showTerminal(true); setPanelMode("term"); firstPause = true
+        if (Prefs.bool("clearOnRun", true) && !hubContinue) terminal.clear()
         if (debug) terminal.append("[debug mode - tracing enabled, may be slower]\n", TerminalView.INFO)
         editor.clearMarks(); editor.setReadOnly(true)
         debugPanel.clear(); debugBar.visibility = if (debug) View.VISIBLE else View.GONE
@@ -1203,8 +1320,8 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
         lastRun = { if (!busy) launchNative(file, cwd, lang, tab) }
         debugRun = false
         listOf("term", "vars", "stack", "watch").forEach { panelTabs[it]?.visibility = View.GONE }
-        showTerminal(true); setPanelMode("term"); firstPause = true
-        if (Prefs.bool("clearOnRun", true)) terminal.clear()
+        showOutputText(); showTerminal(true); setPanelMode("term"); firstPause = true
+        if (Prefs.bool("clearOnRun", true) && !hubContinue) terminal.clear()
         editor.clearMarks(); editor.setReadOnly(true)
         debugPanel.clear(); debugBar.visibility = View.GONE
         runStatus = "Running…"; buildMenu(); updateStatus()
@@ -1213,6 +1330,7 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
     }
 
     private fun stopRun() {
+        hubQueue.clear()
         if (remoteRunning) { toast("Finishing…"); return }
         if (!exec.running) { toast("Nothing is running"); return }
         runStatus = "Stopping…"; updateStatus(); exec.stop()
@@ -1277,6 +1395,7 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
         // detect files changed on disk while the program ran
         tabs.forEach { t -> val old = runStampMap[t.key]; if (old != null && !t.dirty) { val now = FileIo.stamp(this, t.file, t.uri); if (now != old && now != 0L) { reloadTab(t); toast("${t.name} was modified by the program - reloaded") } } }
         runStampMap.clear(); runAlias = null
+        if (code == 0) hubNext() else hubQueue.clear()
     }
 
     private fun shortPath(p: String): String = try { File(p).relativeToOrNull(ws.project(curProject))?.path?.takeIf { !it.startsWith("..") } ?: File(p).name } catch (_: Exception) { p }
