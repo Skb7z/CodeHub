@@ -1,11 +1,15 @@
 <div align="center">
 
-<a href="https://github.com/Skb7z/CodeHub/releases/tag/build-3"><img src="https://img.shields.io/badge/%E2%AC%87%20Download%20App-Android%20APK-35D6A0?style=for-the-badge&logo=android&logoColor=black&labelColor=0D1117" alt="Download CodeHub for Android" height="48"></a>
-
 <h1>CodeHub</h1>
 
 <p><strong>A complete code studio for Android.</strong><br>
 Write, run and preview code anywhere — fast, private and fully offline-capable.</p>
+
+<a href="https://github.com/Skb7z/CodeHub/releases/latest/download/CodeHub.apk"><img src="https://img.shields.io/badge/%E2%AC%87%20%20DOWNLOAD%20APK-Latest%20Version-35D6A0?style=for-the-badge&logo=android&logoColor=black&labelColor=0D1117" alt="Download CodeHub APK" height="52"></a>
+
+<sub>One tap · Android 7.0 or newer · Free · No account · No ads</sub>
+
+<sub><a href="https://github.com/Skb7z/CodeHub/releases/latest">Release notes and older versions</a></sub>
 
 <p>
 <img src="https://img.shields.io/badge/Platform-Android-0D1117?style=flat-square&labelColor=0D1117&color=35D6A0" alt="Platform">
@@ -31,7 +35,7 @@ CodeHub brings a full development environment to your phone: a refined editor, i
 |---|---|
 | **Built in** | Python · SQL (SQLite) · HTML · CSS · JavaScript |
 | **Add-on packs** | C · C++ · TypeScript · Lua · PHP |
-| **Universal file** | `.hub` — one file for any language; press Run |
+| **Multi-language file** | `.hub` — Python, SQL, HTML, CSS, JavaScript and more together in one file |
 | **Documents** | JSON · Markdown · Plain text |
 
 ### Editor
@@ -51,13 +55,16 @@ CodeHub brings a full development environment to your phone: a refined editor, i
 
 - One-tap run with a clean output console
 - Interactive input, Run again, Stop and Clear
-- Split view with output beneath the editor
+- **Script view** — output above your code in portrait, side by side in landscape, so code and result are always visible together
+- Web designs are shrunk to fit the output panel, so the entire page can be seen at once
 - Live preview for HTML, CSS and JavaScript
+- **Default (Device)** and **Desktop Mode** screen resolutions to check a page on phone and computer layouts
 - Run time limit and working-folder control
 - Optional persistent SQL database
 
 ### Debugger
 
+- Start from the ⋮ menu with **Run & Debug**
 - Breakpoints
 - Step-by-step execution
 - Variables, Call Stack and Watch panels
@@ -100,6 +107,53 @@ CodeHub brings a full development environment to your phone: a refined editor, i
 
 ---
 
+## One File, Many Languages
+
+A `.hub` file lets you build a complete program with several languages in a single file. Put each part inside its own tag:
+
+```
+<python>
+print("Hello from Python")
+</python>
+
+<sql>
+SELECT 1 + 1 AS answer;
+</sql>
+
+<html>
+<h1 id="title">Hello</h1>
+</html>
+
+<css>
+h1 { color: #35D6A0; }
+</css>
+
+<js>
+document.getElementById("title").textContent = "Hello from CodeHub";
+</js>
+```
+
+| Tag | Language |
+|---|---|
+| `<python>` | Python |
+| `<sql>` | SQL (SQLite) |
+| `<html>` `<css>` `<js>` | Web page — combined into one live preview |
+| `<c>` `<cpp>` `<lua>` `<php>` `<ts>` | Add-on languages |
+
+Programs run one after another in the order they appear, and the web parts open as a single page at the end. Suggestions are turned off in `.hub` files, since they hold many languages.
+
+---
+
+## Installation
+
+1. Tap **Download APK** at the top of this page.
+2. Open the downloaded file. If Android asks, allow **Install unknown apps** for your browser.
+3. Tap **Install**, then open **CodeHub**.
+
+Requires Android 7.0 or newer on an ARM64 device (virtually all modern phones).
+
+---
+
 ## Privacy
 
 - No account, no advertising, no tracking
@@ -125,7 +179,7 @@ CodeHub is developed by **wavoflo**.
 <td align="center" width="50%">
 <strong>Akhil Rashed</strong><br>
 <sub>Co-founder &amp; Developer</sub><br><br>
-<a href="https://github.com/Akhil12"><img src="https://img.shields.io/badge/GitHub-Akhil12-181717?style=for-the-badge&logo=github&logoColor=white" alt="GitHub: Akhil12"></a>
+<a href="https://github.com/akhil-rashed"><img src="https://img.shields.io/badge/GitHub-akhil--rashed-181717?style=for-the-badge&logo=github&logoColor=white" alt="GitHub: akhil-rashed"></a>
 </td>
 </tr>
 </table>
