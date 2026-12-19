@@ -91,6 +91,8 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
     private var previewActive = false  // Script view is showing a web page: the header has refresh / console / more instead of Run again / Stop
     private var webShown = false      // Script view: the page is shown in the output panel instead of the text output
     private var paneLoaded = false
+    private var jsHasPage = false     // the .js file in Script view drew something on its page: then the preview is available
+    private var outputTabKey: String? = null   // the tab whose run produced the output panel; Script view shows that output only while this tab is open
     private var bodyMode = ""         // "std" | "col" (output above, code below) | "row" (code left, output right)
     private val hubQueue = java.util.ArrayDeque<() -> Unit>()
     private val hubTemps = ArrayList<File>()   // program parts written for a .hub run; removed when the run is over
@@ -291,7 +293,7 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
         debugPanel.visibility = View.GONE
         previewPane = PreviewPane(this, true) { lvl, text ->
             runOnUiThread { terminal.append(text + "\n", when (lvl) { "error" -> TerminalView.STDERR; "warn" -> "warn"; else -> TerminalView.STDOUT }) }
-        }.apply { visibility = View.GONE }
+        }.apply { visibility = View.GONE; onPage = { jsHasPage = true; webShown = true; updateHeader(); setPanelMode("term") } }
         frame.addView(terminal, FrameLayout.LayoutParams(MATCH, MATCH)); frame.addView(debugPanel, FrameLayout.LayoutParams(MATCH, MATCH))
         frame.addView(previewPane, FrameLayout.LayoutParams(MATCH, MATCH))
         termPanel.addView(frame, lp(MATCH, 0, 1f))
@@ -516,7 +518,9 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
             M_PROJECT -> projectMenu(); M_RECENT -> recentDialog()
             M_MORE -> showMoreMenu()
             M_SPLIT -> {
-                val on = !Prefs.bool("splitDefault", false); Prefs.set("splitDefault", on); buildMenu(); applyLayout()
+                val on = !Prefs.bool("splitDefault", false); Prefs.set("splitDefault", on)
+                if (!on && !busy) closeWebOutput()   // a page / JS console of Script view must not stay behind on the full output page
+                buildMenu(); applyLayout()
                 toast(if (on) "Script view on - press Run to see the output above your code" else "Script view off")
             }
             M_TERM -> showTerminal(!termVisible); M_DEBUG -> perform(Act.DEBUG); M_ENTRY -> runEntry()
@@ -685,16 +689,18 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
         toolbar.requestLayout(); tabScroll.requestLayout()
         if (::emptyView.isInitialized) emptyView.visibility = if (tabs.isEmpty() && !termVisible) View.VISIBLE else View.GONE
         val split = Prefs.bool("splitDefault", false) || debugRun
+        val foreign = split && !busy && outputTabKey != null && current?.key != outputTabKey   // output belongs to another file
+        val shown = termVisible && !foreign
         val page = termVisible && !split
         tabScroll.visibility = if (page) View.GONE else View.VISIBLE
         status.visibility = if (page) View.GONE else View.VISIBLE
         status.textSize = if (land) 10.5f else 11f; status.setPadding(dp(10), dp(if (land) 1 else 3), dp(10), dp(if (land) 1 else 3))
         if (::titleText.isInitialized) setTitleMode(page)
         buildExtraKeysVisibility()
-        configureBody(if (termVisible && split) (if (land) "row" else "col") else "std")
+        configureBody(if (shown && split) (if (land) "row" else "col") else "std")
         val r = Prefs.int("splitRatio2", 50) / 100f
         when {
-            !termVisible -> { termPanel.visibility = View.GONE; divider.visibility = View.GONE; webView.visibility = View.VISIBLE; setRatio(1f) }
+            !shown -> { termPanel.visibility = View.GONE; divider.visibility = View.GONE; webView.visibility = View.VISIBLE; setRatio(1f) }
             split -> { termPanel.visibility = View.VISIBLE; divider.visibility = View.VISIBLE; webView.visibility = View.VISIBLE; setRatio(r) }
             else -> { webView.visibility = View.GONE; divider.visibility = View.GONE; termPanel.visibility = View.VISIBLE; (termPanel.layoutParams as LinearLayout.LayoutParams).weight = 1f }
         }
@@ -729,8 +735,16 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
         webTitle.text = File(previewPane.fileName).name
         webSub.text = (if (webShown) "Preview · " else "Console · ") + (if (previewPane.desktop) "Desktop Mode" else "Default (Device)")
         webConsoleBtn.setTextColor(color(if (webShown) R.color.text else R.color.accent))
+        webConsoleBtn.visibility = if (previewPane.isScript && !jsHasPage) View.GONE else View.VISIBLE   // a .js file has a page to switch to only if it drew something
     }
     private fun showOutputText() { webShown = false; previewActive = false; updateHeader() }
+    /** Closes the page / JS console that Script view kept in the output panel (used when Script view is turned off). */
+    private fun closeWebOutput() {
+        if (!previewActive) return
+        previewPane.stop(); paneLoaded = false
+        showOutputText(); terminal.clear(); runStatus = ""
+        showTerminal(false); setPanelMode("term")
+    }
     private fun setPanelMode(m: String) {
         panelMode = m
         terminal.visibility = if (m == "term" && !webShown) View.VISIBLE else View.GONE
@@ -759,7 +773,12 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
     }
 
     private fun switchTo(t: Tab) {
-        current = t; editor.switchTab(t.id); refreshTabs(); updateStatus()
+        current = t; editor.switchTab(t.id); refreshTabs()
+        if (Prefs.bool("splitDefault", false) && !busy && outputTabKey != null) {   // Script view: do not show the output of another file
+            if (outputTabKey != t.key) runStatus = ""
+            applyLayout()
+        }
+        updateStatus()
         if (Prefs.bool("rememberBps", true)) editor.setBpsFor(t)
     }
     private fun EditorHost.setBpsFor(t: Tab) { /* breakpoints are restored when the tab is opened */ }
@@ -1217,6 +1236,7 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
 
     /** The file type decides how it runs: Python on the phone, web pages in a preview, SQL on the phone, JavaScript in a console page. */
     private fun dispatchRun(file: File, cwd: File, root: File, debug: Boolean, tab: Tab?) {
+        outputTabKey = tab?.key
         when (Lang.of(file.name)) {
             Lang.PYTHON -> launchRun(file, cwd, root, debug, tab)
             Lang.HTML -> openPreview(root, file)
@@ -1289,11 +1309,12 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
         listOf("term", "vars", "stack", "watch").forEach { panelTabs[it]?.visibility = View.GONE }
         val isScript = rel.substringAfterLast('.', "").lowercase() in setOf("js", "mjs", "cjs")
         if (Prefs.bool("clearOnRun", true) && !hubContinue) terminal.clear()
+        jsHasPage = false
         paneLoaded = true; previewActive = true; webShown = !isScript   // a .js file has no page of its own: show its console first
         previewPane.load(root, rel)
         updateHeader()
         showTerminal(true); setPanelMode("term")
-        runStatus = "Preview"; updateStatus()
+        runStatus = if (isScript) "Console" else "Preview"; updateStatus()
     }
     private fun indexHtml(root: File): File? = File(root, "index.html").takeIf { it.isFile }
         ?: root.walkTopDown().onEnter { it.name != "node_modules" && it.name != ".codehub" && !it.isLink() }.firstOrNull { it.isFile && Lang.of(it.name) == Lang.HTML }

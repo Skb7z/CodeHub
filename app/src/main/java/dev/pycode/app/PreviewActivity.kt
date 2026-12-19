@@ -15,6 +15,9 @@ class PreviewActivity : AppCompatActivity() {
     private lateinit var consoleBox: TextView
     private lateinit var consoleScroll: ScrollView
     private lateinit var modeText: TextView
+    private lateinit var consoleBtn: TextView
+    private lateinit var moreBtn: TextView
+    private var pageFound = false
 
     override fun onCreate(s: Bundle?) {
         super.onCreate(s)
@@ -31,18 +34,22 @@ class PreviewActivity : AppCompatActivity() {
         titles.addView(modeText)
         bar.addView(titles, LinearLayout.LayoutParams(0, WRAP, 1f))
         bar.addView(btn("⟳") { consoleBox.text = ""; pane.reload() }, LinearLayout.LayoutParams(dp(48), dp(52)))
-        bar.addView(btn(">_") { consoleScroll.visibility = if (consoleScroll.visibility == View.VISIBLE) View.GONE else View.VISIBLE }, LinearLayout.LayoutParams(dp(48), dp(52)))
-        val moreBtn = btn("⋮") { }
+        consoleBtn = btn(">_") { consoleScroll.visibility = if (consoleScroll.visibility == View.VISIBLE) View.GONE else View.VISIBLE }
+        moreBtn = btn("⋮") { }
         moreBtn.setOnClickListener { moreMenu(moreBtn) }
+        bar.addView(consoleBtn, LinearLayout.LayoutParams(dp(48), dp(52)))
         bar.addView(moreBtn, LinearLayout.LayoutParams(dp(40), dp(52)))
+        if (scriptMode) { consoleBtn.visibility = View.GONE; moreBtn.visibility = View.GONE }   // a plain .js file is only a console until it draws something
         col.addView(bar, LinearLayout.LayoutParams(MATCH, dp(52)))
 
         pane = PreviewPane(this, false) { level, text -> log(level, text) }
-        col.addView(pane, LinearLayout.LayoutParams(MATCH, 0, 1f))
+        if (scriptMode) col.addView(pane, LinearLayout.LayoutParams(MATCH, dp(1)))   // the page runs the script, but only its console is shown
+        else col.addView(pane, LinearLayout.LayoutParams(MATCH, 0, 1f))
 
         consoleBox = TextView(this).apply { typeface = Typeface.MONOSPACE; textSize = 12f; setTextColor(color(R.color.text)); setPadding(dp(12), dp(8), dp(12), dp(8)) }
         consoleScroll = ScrollView(this).apply { visibility = if (scriptMode) View.VISIBLE else View.GONE; setBackgroundColor(Color.parseColor("#0D1117")); addView(consoleBox) }
-        col.addView(consoleScroll, LinearLayout.LayoutParams(MATCH, dp(170)))
+        if (scriptMode) col.addView(consoleScroll, LinearLayout.LayoutParams(MATCH, 0, 1f))
+        else col.addView(consoleScroll, LinearLayout.LayoutParams(MATCH, dp(170)))
         setContentView(col)
         fitSystemBars(col)
         showMode()
@@ -50,10 +57,21 @@ class PreviewActivity : AppCompatActivity() {
         onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
             override fun handleOnBackPressed() { if (pane.web.canGoBack()) pane.web.goBack() else finish() }
         })
+        if (scriptMode) pane.onPage = { showPage(col) }
         pane.load(root, rel)
     }
 
-    private fun showMode() { modeText.text = "Preview · " + if (pane.desktop) "Desktop Mode" else "Default (Device)" }
+    /** The .js file drew something: show its page above the console, like an HTML file. */
+    private fun showPage(col: LinearLayout) {
+        if (pageFound) return
+        pageFound = true
+        pane.layoutParams = LinearLayout.LayoutParams(MATCH, 0, 1f)
+        consoleScroll.layoutParams = LinearLayout.LayoutParams(MATCH, dp(170))
+        consoleBtn.visibility = View.VISIBLE; moreBtn.visibility = View.VISIBLE
+        col.requestLayout(); showMode()
+    }
+
+    private fun showMode() { modeText.text = if (!pageFound && (intent.getStringExtra("file") ?: "").substringAfterLast('.', "").lowercase() in setOf("js", "mjs", "cjs")) "Console" else "Preview · " + if (pane.desktop) "Desktop Mode" else "Default (Device)" }
 
     private fun moreMenu(anchor: View) {
         val m = androidx.appcompat.widget.PopupMenu(this, anchor)

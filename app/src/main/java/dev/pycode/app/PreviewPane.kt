@@ -32,6 +32,12 @@ class PreviewPane(private val act: AppCompatActivity, private val miniature: Boo
     private val host = "https://codehub.local/"
     private val mobileUa: String = web.settings.userAgentString
     var desktop: Boolean = Prefs.bool("previewDesktop", false); private set
+    /** A .js file ran and drew something on its page (not only console output): called once per run, on the UI thread. */
+    var onPage: (() -> Unit)? = null
+    private var runId = 0
+    private val checkJs = "(function(){var b=document.body;if(!b)return false;if(b.getAttribute('style')||b.className)return true;" +
+        "for(var n=b.firstChild;n;n=n.nextSibling){if(n.nodeType==1){var t=n.tagName;if(t=='SCRIPT'||t=='STYLE'||t=='LINK'||n.id=='__ch_note')continue;return true}" +
+        "if(n.nodeType==3&&n.nodeValue.trim())return true}return false})()"
 
     init {
         setBackgroundColor(ContextCompat.getColor(act, R.color.bg_main))
@@ -45,6 +51,7 @@ class PreviewPane(private val act: AppCompatActivity, private val miniature: Boo
         applyAgent()
         web.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(v: WebView, r: WebResourceRequest): WebResourceResponse? = serve(r.url)
+            override fun onPageFinished(v: WebView, url: String?) { if (scriptMode && url?.endsWith("__script__.html") == true) watchForPage() }
             override fun onReceivedError(v: WebView, r: WebResourceRequest, e: WebResourceError) { if (r.isForMainFrame) log("error", "Could not load ${r.url}: ${e.description}") }
         }
         web.webChromeClient = object : WebChromeClient() {
@@ -67,7 +74,16 @@ class PreviewPane(private val act: AppCompatActivity, private val miniature: Boo
         scriptMode = rel.substringAfterLast('.', "").lowercase() in setOf("js", "mjs", "cjs")
         web.loadUrl(host + (if (scriptMode) "__script__.html" else Uri.encode(rel, "/")))
     }
+    /** After a .js run: look a few times (the script may draw later, e.g. after a timer) whether it put anything on the page. */
+    private fun watchForPage() {
+        val id = ++runId
+        for (delay in longArrayOf(150, 700, 2000, 5000)) web.postDelayed({
+            if (id == runId && scriptMode) web.evaluateJavascript(checkJs) { r -> if (r == "true" && id == runId) { runId++; onPage?.invoke() } }
+        }, delay)
+    }
     fun reload() = web.reload()
+    /** Stops whatever the page is doing and empties it. */
+    fun stop() { runId++; web.stopLoading(); web.loadUrl("about:blank"); scriptMode = false }
     fun destroy() = web.destroy()
     val isScript: Boolean get() = scriptMode
     val fileName: String get() = rel
@@ -120,7 +136,7 @@ class PreviewPane(private val act: AppCompatActivity, private val miniature: Boo
             val sys = JsLibs.systemDir(act)
             val libs = JsLibs.systemFiles(sys).joinToString("") { if (it.endsWith(".css")) "<link rel=\"stylesheet\" href=\"/libs/$it\">" else "<script src=\"/libs/$it\"></script>" }
             val page = "<!DOCTYPE html><html><head>" + ConsoleShim.tag(act) + "<meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>$rel</title></head>" +
-                "<body style=\"font-family:sans-serif;padding:16px;color:#555\"><p><b>$rel</b> is running.<br>Open the console to see <code>console.log</code> output.</p>" +
+                "<body><div id=\"__ch_note\" style=\"display:none\"><p><b>$rel</b> is running.</p></div>" +
                 libs + "<script ${if (module) "type=\"module\" " else ""}src=\"/${Uri.encode(rel, "/")}\"></script></body></html>"
             return WebResourceResponse("text/html", "utf-8", 200, "OK", mapOf("Cache-Control" to "no-store"), ByteArrayInputStream(page.toByteArray()))
         }
