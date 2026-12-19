@@ -225,9 +225,18 @@ def installed_version(name):
         return None
 
 
+# Desktop window toolkits: Android has no desktop window system, so there is no package that can be installed for them.
+NO_GUI = {norm(x) for x in ("tkinter", "_tkinter", "tk", "turtle", "pyqt5", "pyqt6", "pyside2", "pyside6", "wxpython", "kivy")}
+NO_GUI_MSG = ("This needs a desktop window system, which Android does not have, so it cannot be installed. "
+              "For something visual use an HTML page (HTML + CSS + JavaScript) or libraries that make pictures, such as matplotlib or Pillow.")
+
+
 def info(name):
     """Compatibility + metadata for one package (network)."""
     name = name.strip()
+    if norm(name) in NO_GUI:
+        return json.dumps({"name": name, "summary": "Desktop window toolkit", "latest": "", "exists": True, "installed": "", "compat": "none",
+                           "version": "", "size": 0, "source": "", "abi": _cfg["abi"], "api": _cfg["api"], "reason": NO_GUI_MSG})
     pj = _pypi_json(name)
     cands = collect(name, pj)
     ver, f = best(cands)

@@ -318,6 +318,27 @@ def _error_info(e, root):
 
 
 
+
+# ---- tkinter / turtle: no desktop window system on Android
+_NO_GUI_MSG = ("%s needs a desktop window system, which Android does not have, so it cannot run in CodeHub and no package can add it. "
+               "For something visual, write an HTML page (HTML + CSS + JavaScript, with Script view) or use libraries that make pictures, such as matplotlib or Pillow.")
+
+
+class _NoDesktopGui:
+    names = {"tkinter", "_tkinter", "Tkinter", "turtle"}
+
+    @classmethod
+    def find_spec(cls, name, path=None, target=None):
+        top = name.split(".")[0]
+        if top in cls.names:
+            raise ModuleNotFoundError(_NO_GUI_MSG % ("'" + top + "'"), name=name)
+        return None
+
+
+if _NoDesktopGui not in sys.meta_path:
+    sys.meta_path.insert(0, _NoDesktopGui)
+
+
 # ---- keeping CodeHub alive: memory guard and leftover child processes
 def _rss_bytes():
     try:
