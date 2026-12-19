@@ -15,6 +15,10 @@ PACKS = [
 ]
 
 
+# Termux "Depends" names that the dependency walk does not find on its own (the Lua program needs libreadline.so.8 and libncursesw.so.6)
+EXTRA = {"lua": ["readline", "ncurses"]}
+
+
 def get(url):
     print("GET", url, flush=True)
     with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "CodeHub-pack-builder"}), timeout=120) as r:
@@ -49,7 +53,7 @@ def build(pid, want, names, lang, args, extra, pkgs):
     pack = work / "pack"
     shutil.rmtree(work, ignore_errors=True)
     pack.mkdir(parents=True)
-    order, todo = [], [want]
+    order, todo = [], [want] + EXTRA.get(pid, [])
     while todo:
         n = todo.pop(0)
         if n in order or n in SKIP or n not in pkgs:
