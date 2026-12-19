@@ -37,6 +37,21 @@ class ExecController(private val listener: Listener) {
     @Volatile private var stopRequested = false
     private var startedAt = 0L
     private val cb = RunnerCallback(this)
+
+    // Output is collected and handed to the screen about 25 times a second. A program that prints in a tight loop used to queue
+    // millions of tiny messages, and Stop only worked after the screen had caught up (over a minute).
+    private class Chunk(val kind: String, val sb: StringBuilder)
+    private val outLock = Any()
+    private val outPending = ArrayList<Chunk>()
+    @Volatile private var outPendingSize = 0
+    private var flushPosted = false
+    private val flushRunnable = Runnable { flushOut() }
+    private fun flushOut() {
+        val items: List<Chunk>
+        synchronized(outLock) { items = ArrayList(outPending); outPending.clear(); outPendingSize = 0; flushPosted = false }
+        for (c in items) listener.onOut(c.kind, c.sb.toString())
+    }
+    private fun dropPendingOut() { synchronized(outLock) { outPending.clear(); outPendingSize = 0 } }
     private val runner get() = Python.getInstance().getModule("pycode_runner")
 
     fun start(file: File, cwd: File, root: File, debug: Boolean, bps: Map<String, List<Int>>) {
@@ -58,7 +73,7 @@ class ExecController(private val listener: Listener) {
     @Volatile private var nativeProc: Process? = null
 
     private val nativeHooks = object : NativeRun.Hooks {
-        override fun out(kind: String, text: String) { ui.post { listener.onOut(kind, text) } }
+        override fun out(kind: String, text: String) { onOut(kind, text) }
         override fun askInput(alive: () -> Boolean): InputLine? {
             inputQ.clear(); waitingInput = true
             ui.post { listener.onInputRequest("") }
@@ -90,6 +105,7 @@ class ExecController(private val listener: Listener) {
     fun stop() {
         if (!running) return
         stopRequested = true
+        dropPendingOut()   // what the program printed but the screen has not shown yet is not worth waiting for
         inputQ.offer(InputLine(null))   // wakes a program that waits for input
         ctl.execute { nativeProc?.destroyForcibly(); try { runner.callAttr("stop", "user") } catch (_: Throwable) { } }
         ui.postDelayed({ if (running) listener.onStopStuck() }, 5000)
@@ -107,7 +123,17 @@ class ExecController(private val listener: Listener) {
     }
 
     // ---- called from the Python thread
-    internal fun onOut(kind: String, text: String) { ui.post { listener.onOut(kind, text) } }
+    internal fun onOut(kind: String, text: String) {
+        // if the screen cannot keep up, slow the program down a little instead of piling up output
+        while (outPendingSize > 400_000 && !stopRequested) { try { Thread.sleep(3) } catch (_: InterruptedException) { break } }
+        if (stopRequested) return
+        synchronized(outLock) {
+            val last = outPending.lastOrNull()
+            if (last != null && last.kind == kind) last.sb.append(text) else outPending.add(Chunk(kind, StringBuilder(text)))
+            outPendingSize += text.length
+            if (!flushPosted) { flushPosted = true; ui.postDelayed(flushRunnable, 40) }
+        }
+    }
     internal fun onRequestInput(prompt: String): String? {
         if (!stopRequested) inputQ.clear()   // anything left over from an earlier request is stale: EOF must not stick
         waitingInput = true
@@ -122,6 +148,7 @@ class ExecController(private val listener: Listener) {
         ui.post { finish(code, e, reason) }
     }
     private fun finish(code: Int, err: JSONObject?, reason: String) {
+        flushOut()   // show what is still waiting, in the right order, before "finished"
         running = false; debugging = false
         listener.onFinished(code, err, reason, System.currentTimeMillis() - startedAt)
     }

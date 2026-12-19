@@ -89,6 +89,7 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
     private var paneLoaded = false
     private var bodyMode = ""         // "std" | "col" (output above, code below) | "row" (code left, output right)
     private val hubQueue = java.util.ArrayDeque<() -> Unit>()
+    private val hubTemps = ArrayList<File>()   // program parts written for a .hub run; removed when the run is over
     private var hubContinue = false   // a later part of a .hub run: keep the output of the earlier parts
     private var runStatus = ""
     @Volatile private var remoteRunning = false
@@ -623,7 +624,7 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
         if (runStatus.isNotEmpty()) {
             sep()
             val ok = runStatus == "Exit code 0"; val failed = runStatus.startsWith("Exit code") && !ok
-            add(if (ok) "Last run: OK" else if (failed) "Last run failed (code " + runStatus.removePrefix("Exit code").trim() + ")" else runStatus,
+            add(if (ok) "Last run: OK" else if (failed) "Last run failed (code " + runStatus.removePrefix("Exit code").trim() + ") - see the output" else runStatus,
                 Color.parseColor(if (ok) "#3DDC84" else if (failed) "#FF7B72" else "#FFB347"))
         }
         if (hwKeyboard()) { sep(); add("⌨ External keyboard", grey) }
@@ -711,7 +712,7 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
                 setOnClickListener { switchTo(t) }
                 setOnLongClickListener { PopupMenu(context, this).apply { menu.add("Close"); menu.add("Close others"); setOnMenuItemClickListener { mi -> if (mi.title == "Close") closeTab(t) else tabs.filter { it !== t }.forEach { closeTab(it) }; true } }.show(); true }
             }
-            box.addView(label(this, (if (t.dirty) "● " else "") + t.name, 13f, if (sel) R.color.accent else R.color.text_secondary))
+            box.addView(label(this, (if (t.dirty) "● " else "") + t.name, 13f, if (sel) R.color.accent else R.color.text_secondary).apply { maxLines = 1; maxWidth = dp(170); ellipsize = android.text.TextUtils.TruncateAt.MIDDLE })
             box.addView(ImageView(this).apply { setImageResource(R.drawable.ic_close); scaleType = ImageView.ScaleType.CENTER; setColorFilter(color(R.color.text_secondary)); pad(6, 0, 6, 0); setOnClickListener { closeTab(t) } }, lp(dp(32), MATCH))
             tabsRow.addView(box, lp(WRAP, MATCH))
         }
@@ -739,6 +740,7 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
 
     fun openFileTab(f: File, line: Int = 1, col: Int = 1): Tab? {
         tabs.firstOrNull { it.file?.absolutePath == f.absolutePath }?.let { switchTo(it); if (line > 1) editor.gotoLine(line, col); return it }
+        if (f.name.startsWith(".hub-run-")) { toast("This is a temporary file CodeHub makes to run a .hub file - open the .hub file instead"); return null }
         if (!f.isFile) return null
         if (f.length() > 50_000_000) { toast("File is larger than 50 MB - not opened"); return null }
         val bytes = try { f.readBytes() } catch (e: Exception) { toast("Cannot open: ${e.message}"); return null }
@@ -951,7 +953,7 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
     private fun rebuildExplorer() {
         val root = ws.project(curProject); val out = ArrayList<Node>()
         fun walk(d: File, depth: Int) {
-            val kids = d.listFiles()?.filter { !it.name.endsWith(".pycode-tmp") && it.name != ".codehub" && !it.name.startsWith(".hub-run-") }?.sortedWith(compareBy({ !it.isDirectory }, { it.name.lowercase() })) ?: return
+            val kids = d.listFiles()?.filter { !it.name.endsWith(".pycode-tmp") && it.name != ".codehub" && !it.name.startsWith(".hub-run-") && !it.isLink() }?.sortedWith(compareBy({ !it.isDirectory }, { it.name.lowercase() })) ?: return
             for (k in kids) { out += Node(k, depth); if (k.isDirectory && k.absolutePath in expanded) walk(k, depth + 1) }
         }
         if (root.exists()) walk(root, 0)
@@ -973,7 +975,7 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
                 "Remove project entry point" -> { ws.setEntry(curProject, ""); rebuildExplorer(); toast("Entry point removed") }
                 "Rename" -> NameDialog.rename(this, f) { n -> renameNode(f, n) }
                 "Rename with extension" -> NameDialog.renameFull(this, f) { n -> renameNode(f, n) }
-                "Duplicate" -> try { val c = ws.uniqueSibling(f); f.copyRecursively(c); rebuildExplorer() } catch (e: Exception) { toast("Duplicate failed: ${e.message}") }
+                "Duplicate" -> try { val c = ws.uniqueSibling(f); f.copyNoLinks(c); rebuildExplorer() } catch (e: Exception) { toast("Duplicate failed: ${e.message}") }
                 "Export" -> exportNode(f)
                 "Delete" -> Dialogs.confirm(this, "Delete ${f.name}?", "A backup copy is kept in CodeHub's backup folder.", "Delete") { deleteNode(f) }
             }
@@ -999,7 +1001,7 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
 
     private fun deleteNode(f: File) {
         ws.backup(f); tabs.filter { isInside(it.file, f) }.forEach { recoveryFile(it.key).delete(); closeTab(it, true) }
-        f.deleteRecursively(); rebuildExplorer()
+        f.deleteNoLinks(); rebuildExplorer()
     }
     private fun exportNode(f: File) {
         pendingCreate = { u ->
@@ -1030,11 +1032,13 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
                     tabs.toList().forEach { recoveryFile(it.key).delete(); closeTab(it, true) }; ws.deleteProject(curProject)
                     if (ws.projectNames().isEmpty()) ws.createProject("MyProject", "empty"); openProject(ws.projectNames().first())
                 }
-                4 -> { val files = ws.project(curProject).walkTopDown().filter { it.isFile && Lang.of(it.name).let { l -> (l == Lang.PYTHON || l == Lang.HTML || l == Lang.JS || l == Lang.SQL || l.isNative) && !Lang.isHeader(it.name) } }.map { it.relativeTo(ws.project(curProject)).path }.toList()
+                4 -> { val files = ws.project(curProject).walkNoLinks().filter { it.isFile && !it.name.startsWith(".hub-run-") && Lang.of(it.name).let { l -> (l == Lang.PYTHON || l == Lang.HTML || l == Lang.JS || l == Lang.SQL || l.isNative) && !Lang.isHeader(it.name) } }.map { it.relativeTo(ws.project(curProject)).path }.toList()
                     if (files.isEmpty()) toast("No runnable files (.py, .html, .js, .sql, .c, .cpp)") else Dialogs.choose(this, "Entry point", files) { k -> ws.setEntry(curProject, files[k]); rebuildExplorer() } }
                 5 -> installRequirements()
                 6 -> openTree.launch(null)
-                7 -> { pendingOpen = { u -> try { val d = contentResolver.openInputStream(u)!!.use { ws.importZip(it, FileIo.name(this, u)) }; openProject(d.name) } catch (e: Exception) { toast("Import failed: ${e.message}") } }; openDoc.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) }
+                7 -> { pendingOpen = { u -> try { val d = contentResolver.openInputStream(u)!!.use { ws.importZip(it, FileIo.name(this, u)) }; openProject(d.name)
+                    if (ws.lastImportWritten == 0) toast("This ZIP had no usable files, so the new project is empty" + (if (ws.lastImportSkipped > 0) " (${ws.lastImportSkipped} entries with unsafe paths were skipped)" else ""))
+                    else if (ws.lastImportSkipped > 0) toast("${ws.lastImportSkipped} entries with unsafe paths were skipped") } catch (e: Exception) { toast("Import failed: ${e.message}") } }; openDoc.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) }
                 8 -> { pendingCreate = { u -> try { saveAllDirty { }; contentResolver.openOutputStream(u, "wt")?.use { ws.zipDir(ws.project(curProject), it) }; toast("Project exported") } catch (e: Exception) { toast("Export failed: ${e.message}") } }; createDoc.launch("$curProject.zip") }
             }
         }
@@ -1211,6 +1215,7 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
         steps.forEach { st ->
             hubQueue.add {
                 val tmp = File(dir, "$base-${st.lang}.${Hub.ext(st.lang)}")
+                if (st.lang != "page" && st.lang != "js") hubTemps += tmp
                 try { tmp.writeText(st.text) } catch (e: Exception) { toast("Cannot prepare the run: ${e.message}"); hubQueue.clear(); return@add }
                 val head = if (steps.size > 1 && st.lang != "page") "── ${Hub.label(st.lang)} ──\n" else ""
                 val first = !hubContinue
@@ -1221,8 +1226,9 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
         }
         hubNext()
     }
+    private fun hubFail() { hubQueue.clear(); hubContinue = false; hubTemps.forEach { it.delete() }; hubTemps.clear() }
     private fun hubNext() {
-        val n = hubQueue.pollFirst() ?: run { hubContinue = false; return }
+        val n = hubQueue.pollFirst() ?: run { hubContinue = false; hubTemps.forEach { it.delete() }; hubTemps.clear(); return }
         n(); hubContinue = true
     }
 
@@ -1242,13 +1248,13 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
         runStatus = "Preview"; updateStatus()
     }
     private fun indexHtml(root: File): File? = File(root, "index.html").takeIf { it.isFile }
-        ?: root.walkTopDown().onEnter { it.name != "node_modules" && it.name != ".codehub" }.firstOrNull { it.isFile && Lang.of(it.name) == Lang.HTML }
+        ?: root.walkTopDown().onEnter { it.name != "node_modules" && it.name != ".codehub" && !it.isLink() }.firstOrNull { it.isFile && Lang.of(it.name) == Lang.HTML }
 
     /** An HTML page of the project that links/loads [target] with <script src> or <link href>. */
     private fun pageUsing(root: File, target: File): File? {
         val re = Regex("""(?:src|href)\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
         val tc = try { target.canonicalPath } catch (_: Exception) { target.absolutePath }
-        return root.walkTopDown().onEnter { it.name != "node_modules" && it.name != ".codehub" }
+        return root.walkTopDown().onEnter { it.name != "node_modules" && it.name != ".codehub" && !it.isLink() }
             .filter { it.isFile && Lang.of(it.name) == Lang.HTML }.take(200).firstOrNull { h ->
                 val txt = try { h.readText() } catch (_: Exception) { return@firstOrNull false }
                 re.findAll(txt).any { m ->
@@ -1287,7 +1293,7 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
                 val secs = "%.2f".format((System.currentTimeMillis() - started) / 1000.0)
                 terminal.append("\n[Process finished with exit code $code in $secs s]\n", if (code == 0) TerminalView.INFO else TerminalView.STDERR)
                 runStatus = "Exit code $code"; buildMenu(); updateStatus()
-                if (code == 0) hubNext() else hubQueue.clear()
+                if (code == 0) hubNext() else hubFail()
             }
         }.start()
     }
@@ -1395,7 +1401,7 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
         // detect files changed on disk while the program ran
         tabs.forEach { t -> val old = runStampMap[t.key]; if (old != null && !t.dirty) { val now = FileIo.stamp(this, t.file, t.uri); if (now != old && now != 0L) { reloadTab(t); toast("${t.name} was modified by the program - reloaded") } } }
         runStampMap.clear(); runAlias = null
-        if (code == 0) hubNext() else hubQueue.clear()
+        if (code == 0) hubNext() else hubFail()
     }
 
     private fun shortPath(p: String): String = try { File(p).relativeToOrNull(ws.project(curProject))?.path?.takeIf { !it.startsWith("..") } ?: File(p).name } catch (_: Exception) { p }

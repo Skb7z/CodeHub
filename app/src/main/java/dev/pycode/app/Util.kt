@@ -79,3 +79,24 @@ fun View.focusRing(radiusDp: Int = 14) {
     val ring = android.graphics.drawable.GradientDrawable().apply { cornerRadius = context.dp(radiusDp).toFloat(); setStroke(context.dp(2), context.color(R.color.accent)); setColor(0x2635D6A0) }
     foreground = android.graphics.drawable.StateListDrawable().apply { addState(intArrayOf(android.R.attr.state_focused), ring) }
 }
+
+
+/** True for a symbolic link. A link inside a project could point into CodeHub's private folders, so links are never followed. */
+fun File.isLink(): Boolean = try { java.nio.file.Files.isSymbolicLink(toPath()) } catch (_: Exception) { false }
+
+/** Like walkTopDown(), but never lists or enters symbolic links. */
+fun File.walkNoLinks(): Sequence<File> = walkTopDown().onEnter { !it.isLink() }.filter { it.path == this.path || !it.isLink() }
+
+/** Deletes a file or folder. A link is removed itself; what it points to is left alone. */
+fun File.deleteNoLinks(): Boolean {
+    if (isLink()) return delete()
+    if (isDirectory) listFiles()?.forEach { it.deleteNoLinks() }
+    return delete()
+}
+
+/** Copies a file or folder, skipping symbolic links. */
+fun File.copyNoLinks(dst: File) {
+    if (isLink()) return
+    if (isDirectory) { dst.mkdirs(); listFiles()?.forEach { it.copyNoLinks(File(dst, it.name)) } }
+    else if (!dst.exists()) copyTo(dst)
+}

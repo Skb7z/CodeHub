@@ -21,7 +21,7 @@ import java.io.FileInputStream
  *
  * [miniature] = true (Script view): the page is drawn on a virtual full-size screen and shrunk to fit the panel, so the whole design
  * is visible without scrolling. There is no pinch zoom in that mode.
- * "Desktop Mode" does the same with a 1280 px wide screen, like a desktop browser.
+ * "Desktop Mode" does the same with a 1024 px wide screen, like a desktop browser.
  */
 @SuppressLint("SetJavaScriptEnabled")
 class PreviewPane(private val act: AppCompatActivity, private val miniature: Boolean, private val log: (String, String) -> Unit) : FrameLayout(act) {
@@ -39,7 +39,7 @@ class PreviewPane(private val act: AppCompatActivity, private val miniature: Boo
         with(web.settings) {
             javaScriptEnabled = true; domStorageEnabled = true; allowFileAccess = false; allowContentAccess = false
             mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE; mediaPlaybackRequiresUserGesture = false
-            useWideViewPort = true; loadWithOverviewMode = true
+            useWideViewPort = false; loadWithOverviewMode = false   // the page gets the real width of the view: Default (Device) = device width
             builtInZoomControls = !miniature; displayZoomControls = false; setSupportZoom(!miniature)
         }
         applyAgent()
@@ -84,13 +84,13 @@ class PreviewPane(private val act: AppCompatActivity, private val miniature: Boo
 
     override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) { super.onSizeChanged(w, h, ow, oh); applyScale(w, h) }
 
-    /** Shows the page on a virtual screen (device-sized or 1280 px wide) and shrinks it to fit this panel. */
+    /** Shows the page on a virtual screen (device-sized or 1024 px wide) and shrinks it to fit this panel. */
     private fun applyScale(w: Int, h: Int) {
         if (w <= 0 || h <= 0) return
         val d = resources.displayMetrics
         val vw: Int; val vh: Int; val s: Float
         when {
-            desktop -> { vw = (1280 * d.density).toInt(); vh = (vw.toLong() * h / w).toInt(); s = w.toFloat() / vw }
+            desktop -> { vw = (1024 * d.density).toInt(); vh = (vw.toLong() * h / w).toInt(); s = w.toFloat() / vw }
             miniature -> { vw = d.widthPixels; vh = d.heightPixels; s = minOf(w.toFloat() / vw, h.toFloat() / vh) }
             else -> { vw = w; vh = h; s = 1f }
         }

@@ -109,7 +109,7 @@ document.getElementById("btn").addEventListener("click", () => {
         return true
     }
     fun deleteProject(name: String) {
-        backup(project(name)); project(name).deleteRecursively(); db.projects().remove(name)
+        backup(project(name)); project(name).deleteNoLinks(); db.projects().remove(name)
     }
     fun projectOf(f: File): String? {
         val rel = f.absoluteFile.relativeToOrNull(projectsDir.absoluteFile) ?: return null
@@ -146,7 +146,7 @@ document.getElementById("btn").addEventListener("click", () => {
 
     fun zipDir(dir: File, out: OutputStream) {
         ZipOutputStream(out.buffered()).use { z ->
-            dir.walkTopDown().forEach { f ->
+            dir.walkNoLinks().filter { !it.name.startsWith(".hub-run-") }.forEach { f ->
                 val rel = f.relativeTo(dir.parentFile ?: dir).path.replace(File.separatorChar, '/')
                 if (f.isDirectory) { if (f != dir) z.putNextEntry(ZipEntry("$rel/")).also { z.closeEntry() } }
                 else if (!f.name.endsWith(".pycode-tmp")) { z.putNextEntry(ZipEntry(rel)); f.inputStream().use { it.copyTo(z) }; z.closeEntry() }
@@ -155,6 +155,8 @@ document.getElementById("btn").addEventListener("click", () => {
     }
 
     /** Extracts a ZIP into a new project folder (zip-slip safe). Returns the project folder. */
+    /** Of the last imported ZIP: files written, and entries skipped because their path led outside the project. */
+    var lastImportWritten = 0; var lastImportSkipped = 0
     fun importZip(input: InputStream, suggested: String): File {
         var name = safeName(suggested.removeSuffix(".zip")); var i = 2
         while (project(name).exists()) name = safeName(suggested.removeSuffix(".zip")) + "_" + i++
@@ -168,18 +170,19 @@ document.getElementById("btn").addEventListener("click", () => {
         // if everything sits in one top-level folder, strip it
         val tops = entries.map { it.first.substringBefore('/') }.toSet()
         val strip = if (tops.size == 1 && entries.any { it.first.contains('/') }) tops.first() + "/" else ""
+        lastImportWritten = 0; lastImportSkipped = 0
         for ((n0, data) in entries) {
             val n = n0.removePrefix(strip); if (n.isEmpty()) continue
             val t = File(dest, n)
-            if (!t.canonicalPath.startsWith(canon + File.separator)) continue
-            if (data == null) t.mkdirs() else { t.parentFile?.mkdirs(); t.writeBytes(data) }
+            if (!t.canonicalPath.startsWith(canon + File.separator)) { lastImportSkipped++; continue }
+            if (data == null) t.mkdirs() else { t.parentFile?.mkdirs(); t.writeBytes(data); lastImportWritten++ }
         }
         val now = System.currentTimeMillis()
         db.projects().put(ProjectMeta(name, if (File(dest, "main.py").exists()) "main.py" else "", now, now))
         return dest
     }
 
-    fun copyTree(src: File, dst: File) { src.copyRecursively(dst, overwrite = false) }
+    fun copyTree(src: File, dst: File) { src.copyNoLinks(dst) }
 
     fun uniqueSibling(f: File, suffix: String = "_copy"): File {
         val base = f.nameWithoutExtension; val ext = if (f.extension.isEmpty() || f.isDirectory) "" else "." + f.extension
@@ -190,7 +193,7 @@ document.getElementById("btn").addEventListener("click", () => {
 
     fun searchProject(dir: File, q: String, limit: Int = 200): List<Triple<File, Int, String>> {
         val out = ArrayList<Triple<File, Int, String>>()
-        dir.walkTopDown().filter { it.isFile && it.length() < 2_000_000 }.forEach { f ->
+        dir.walkNoLinks().filter { it.isFile && it.length() < 2_000_000 && !it.name.startsWith(".hub-run-") }.forEach { f ->
             if (out.size >= limit) return@forEach
             try {
                 f.useLines { lines -> lines.forEachIndexed { i, l -> if (out.size < limit && l.contains(q, ignoreCase = true)) out += Triple(f, i + 1, l.trim().take(120)) } }

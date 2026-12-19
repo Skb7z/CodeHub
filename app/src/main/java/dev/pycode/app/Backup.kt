@@ -22,8 +22,8 @@ object Backup {
             z.putNextEntry(ZipEntry(META)); z.write(JSONObject().put("version", 1).put("entries", entries).toString().toByteArray()); z.closeEntry()
             for (name in ws.projectNames()) {
                 val root = ws.project(name)
-                root.walkTopDown().onEnter { it.name !in skip }.forEach { f ->
-                    if (f.isFile && f.length() < 50_000_000) {
+                root.walkTopDown().onEnter { it.name !in skip && !it.isLink() }.forEach { f ->
+                    if (f.isFile && !f.isLink() && !f.name.startsWith(".hub-run-") && f.length() < 50_000_000) {
                         z.putNextEntry(ZipEntry("projects/$name/" + f.relativeTo(root).path.replace(File.separatorChar, '/')))
                         f.inputStream().use { it.copyTo(z) }; z.closeEntry(); n++
                     }

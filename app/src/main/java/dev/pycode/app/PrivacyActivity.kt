@@ -112,6 +112,7 @@ class PrivacyActivity : AppCompatActivity() {
         val pm = card()
         para(pm, "Internet is the only permission CodeHub requests, and it is never used in the background.")
         para(pm, "\nCodeHub does NOT ask for storage, photos, contacts, camera, microphone, location or notifications. Files outside the app are opened or saved only through the Android file picker, and only the ones you choose.")
+        para(pm, "\nGood to know: programs you run (Python, C, C++, PHP and the others) work with the same access as CodeHub itself, including its own files. Run only code you trust.")
         col.addView(pm)
 
         // ---- 4. your data
