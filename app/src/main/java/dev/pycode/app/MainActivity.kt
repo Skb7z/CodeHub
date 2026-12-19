@@ -83,8 +83,12 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
     private var panelMode = "term"
     private var termVisible = false
     private lateinit var previewPane: PreviewPane
-    private lateinit var webToggle: TextView
-    private lateinit var resChip: TextView
+    private lateinit var headerScroll: HorizontalScrollView
+    private lateinit var webHeader: LinearLayout
+    private lateinit var webTitle: TextView
+    private lateinit var webSub: TextView
+    private lateinit var webConsoleBtn: TextView
+    private var previewActive = false  // Script view is showing a web page: the header has refresh / console / more instead of Run again / Stop
     private var webShown = false      // Script view: the page is shown in the output panel instead of the text output
     private var paneLoaded = false
     private var bodyMode = ""         // "std" | "col" (output above, code below) | "row" (code left, output right)
@@ -253,10 +257,26 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
         termHeader.addView(chip("Run again") { hubQueue.clear(); hubContinue = false; lastRun?.invoke() ?: toast("Nothing to run yet") }.apply { setTextColor(color(R.color.accent)) })
         termHeader.addView(chip("Stop") { stopRun() }.apply { setTextColor(color(R.color.error)) })
         termHeader.addView(chip("Clear") { terminal.clear() })
-        webToggle = chip("Console") { webShown = !webShown; updateWebToggle(); setPanelMode("term") }.apply { visibility = View.GONE }
-        resChip = chip("Screen") { previewPane.resolutionDialog() }.apply { visibility = View.GONE }
-        termHeader.addView(webToggle); termHeader.addView(resChip)
         hs.addView(termHeader); termPanel.addView(hs, lp(MATCH, WRAP))
+        headerScroll = hs
+
+        // header while a web page is shown: file name, then refresh, console and more (screen resolution)
+        webHeader = linear(this, false).apply { gravity = Gravity.CENTER_VERTICAL; setBackgroundColor(color(R.color.bg_secondary)); pad(14, 0, 6, 0); visibility = View.GONE }
+        val wt = linear(this)
+        webTitle = label(this, "", 14f).apply { setTypeface(typeface, Typeface.BOLD); maxLines = 1 }
+        webSub = label(this, "", 11.5f, R.color.text_secondary).apply { maxLines = 1 }
+        wt.addView(webTitle); wt.addView(webSub)
+        webHeader.addView(wt, lp(0, WRAP, 1f))
+        fun icon(t: String, click: (View) -> Unit) = TextView(this).apply {
+            text = t; textSize = 20f; gravity = Gravity.CENTER; setTextColor(color(R.color.text)); isClickable = true; setOnClickListener { click(it) }
+        }
+        webHeader.addView(icon("⟳") { if (Prefs.bool("clearOnRun", true)) terminal.clear(); previewPane.reload() }, lp(dp(46), dp(50)))
+        webConsoleBtn = icon(">_") { webShown = !webShown; updateHeader(); setPanelMode("term") }
+        webHeader.addView(webConsoleBtn, lp(dp(46), dp(50)))
+        webHeader.addView(icon("⋮") { v ->
+            PopupMenu(this, v).apply { menu.add("Screen Resolution"); setOnMenuItemClickListener { previewPane.resolutionDialog { updateHeader() }; true } }.show()
+        }, lp(dp(40), dp(50)))
+        termPanel.addView(webHeader, lp(MATCH, dp(50)))
 
         val dbgScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; visibility = View.GONE; setBackgroundColor(color(R.color.bg_main)) }
         val dbg = linear(this, false)
@@ -531,7 +551,24 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
         }
         val sv = ScrollView(this).apply { isVerticalScrollBarEnabled = false; setPadding(0, dp(6), 0, dp(6)); clipToPadding = false; addView(col) }
         val h = minOf(dp(50) * rows.size, dp(235)) + dp(12)
-        val pw = PopupWindow(sv, dp(230), h, true).apply {
+        // arrows at the top / bottom edge tell you that there is more to scroll to
+        val box = FrameLayout(this)
+        box.addView(sv, FrameLayout.LayoutParams(MATCH, MATCH))
+        fun hint(top: Boolean) = TextView(this).apply {
+            text = if (top) "▲" else "▼"; textSize = 9f; gravity = if (top) Gravity.TOP or Gravity.CENTER_HORIZONTAL else Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            setTextColor(color(R.color.accent)); visibility = View.GONE
+            background = GradientDrawable(if (top) GradientDrawable.Orientation.TOP_BOTTOM else GradientDrawable.Orientation.BOTTOM_TOP, intArrayOf(color(R.color.bg_secondary), Color.TRANSPARENT))
+        }
+        val up = hint(true); val down = hint(false)
+        box.addView(up, FrameLayout.LayoutParams(MATCH, dp(24), Gravity.TOP)); box.addView(down, FrameLayout.LayoutParams(MATCH, dp(24), Gravity.BOTTOM))
+        fun refreshHints() {
+            val c = sv.getChildAt(0) ?: return
+            up.visibility = if (sv.scrollY > 2) View.VISIBLE else View.GONE
+            down.visibility = if (sv.scrollY + sv.height < c.height + sv.paddingTop + sv.paddingBottom - 2) View.VISIBLE else View.GONE
+        }
+        sv.setOnScrollChangeListener { _, _, _, _, _ -> refreshHints() }
+        sv.post { refreshHints() }
+        val pw = PopupWindow(box, dp(230), h, true).apply {
             setBackgroundDrawable(GradientDrawable().apply { cornerRadius = dp(16).toFloat(); setColor(color(R.color.bg_secondary)) })
             elevation = dp(10).toFloat()
         }
@@ -685,17 +722,19 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
             }
         }
     }
-    private fun updateWebToggle() {
-        if (!::webToggle.isInitialized) return
-        webToggle.visibility = if (paneLoaded) View.VISIBLE else View.GONE
-        resChip.visibility = if (paneLoaded && webShown) View.VISIBLE else View.GONE
-        webToggle.text = if (webShown) "Console" else "Page"
+    private fun updateHeader() {
+        if (!::webHeader.isInitialized) return
+        headerScroll.visibility = if (previewActive) View.GONE else View.VISIBLE
+        webHeader.visibility = if (previewActive) View.VISIBLE else View.GONE
+        webTitle.text = File(previewPane.fileName).name
+        webSub.text = (if (webShown) "Preview · " else "Console · ") + (if (previewPane.desktop) "Desktop Mode" else "Default (Device)")
+        webConsoleBtn.setTextColor(color(if (webShown) R.color.text else R.color.accent))
     }
-    private fun showOutputText() { webShown = false; updateWebToggle() }
+    private fun showOutputText() { webShown = false; previewActive = false; updateHeader() }
     private fun setPanelMode(m: String) {
         panelMode = m
         terminal.visibility = if (m == "term" && !webShown) View.VISIBLE else View.GONE
-        previewPane.visibility = if (m == "term" && webShown) View.VISIBLE else View.GONE
+        previewPane.visibility = if (m == "term" && webShown) View.VISIBLE else if (m == "term" && previewActive) View.INVISIBLE else View.GONE   // hidden but alive, so a .js file keeps running behind its console
         debugPanel.visibility = if (m == "term") View.GONE else View.VISIBLE
         if (m != "term") debugPanel.setMode(m)
         panelTabs.forEach { (k, v) -> v.setTextColor(color(if (k == m) R.color.accent else R.color.text)) }
@@ -939,12 +978,18 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
     }
 
     // ------------------------------------------------------------------------------------------ files / projects
+    private val HTML_STARTER = listOf(
+        "<!DOCTYPE html>", "<html lang=\"en\">", "<head>", "  <meta charset=\"UTF-8\">",
+        "  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">", "  <title>Document</title>",
+        "  <style>", "    ", "  </style>", "</head>", "<body>", "  ", "  <script>", "    ", "  </script>", "</body>", "</html>", "").joinToString("\n")
+
     private fun newFileIn(dir: File) {
         NameDialog.newFile(this, Prefs.str("lastExt", ".py")) { n ->
             val f = File(dir, ws.safeName(n))
             if (f.exists()) toast("${f.name} already exists") else try {
-                f.parentFile?.mkdirs(); f.writeText(""); Prefs.set("lastExt", "." + f.extension.lowercase())
-                rebuildExplorer(); openFileTab(f)
+                val html = f.extension.lowercase() in setOf("html", "htm")
+                f.parentFile?.mkdirs(); f.writeText(if (html) HTML_STARTER else ""); Prefs.set("lastExt", "." + f.extension.lowercase())
+                rebuildExplorer(); if (html) openFileTab(f, 12, 3) else openFileTab(f)
             } catch (e: Exception) { toast("Cannot create: ${e.message}") }
         }
     }
@@ -1242,9 +1287,12 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
         lastRun = { openPreview(root, page) }
         debugRun = false
         listOf("term", "vars", "stack", "watch").forEach { panelTabs[it]?.visibility = View.GONE }
-        paneLoaded = true; webShown = true; updateWebToggle()
-        showTerminal(true); setPanelMode("term")
+        val isScript = rel.substringAfterLast('.', "").lowercase() in setOf("js", "mjs", "cjs")
+        if (Prefs.bool("clearOnRun", true) && !hubContinue) terminal.clear()
+        paneLoaded = true; previewActive = true; webShown = !isScript   // a .js file has no page of its own: show its console first
         previewPane.load(root, rel)
+        updateHeader()
+        showTerminal(true); setPanelMode("term")
         runStatus = "Preview"; updateStatus()
     }
     private fun indexHtml(root: File): File? = File(root, "index.html").takeIf { it.isFile }

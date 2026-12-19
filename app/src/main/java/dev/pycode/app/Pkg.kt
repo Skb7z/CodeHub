@@ -35,7 +35,12 @@ object Pkg {
         "matplotlib" to "Plotting and visualization", "pillow" to "Imaging library", "beautifulsoup4" to "HTML/XML parsing",
         "pyyaml" to "YAML parser", "sympy" to "Symbolic math", "flask" to "Web micro-framework", "rich" to "Rich terminal text",
         "click" to "CLI toolkit", "nltk" to "Natural language toolkit", "tqdm" to "Progress bars", "jinja2" to "Templating engine",
-        "tabulate" to "Pretty tables",
+        "tabulate" to "Pretty tables", "python-dateutil" to "Dates and times", "pytz" to "Time zones", "networkx" to "Graphs and networks",
+        "httpx" to "Modern HTTP client", "openpyxl" to "Read and write Excel files", "fpdf2" to "Create PDF files", "qrcode" to "QR code maker",
+        "pygments" to "Syntax highlighting", "markdown" to "Markdown to HTML", "colorama" to "Colored terminal text", "faker" to "Fake data generator",
+        "emoji" to "Emoji tools", "attrs" to "Classes without boilerplate", "pydantic" to "Data validation", "lxml" to "Fast XML and HTML",
+        "cryptography" to "Encryption tools", "bcrypt" to "Password hashing", "regex" to "Advanced regular expressions", "statsmodels" to "Statistics models",
+        "shapely" to "Geometry", "h5py" to "HDF5 files", "kiwisolver" to "Constraint solver", "sqlalchemy" to "SQL toolkit", "pyfiglet" to "Big ASCII text",
         // native packages: only shown as installable when an Android build exists for this Python version
         "opencv-python" to "Computer vision (OpenCV)", "scipy" to "Scientific algorithms", "scikit-learn" to "Machine learning",
     )
