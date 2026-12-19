@@ -42,7 +42,7 @@ object NativePacks {
         NativePack("lua", "Lua", "Lua interpreter", listOf(Lang.LUA), "lua-android-arm64.zip",
             sha256 = "f2208589d313d5a97448f3a89b0c69c1cf35f5f8b4eebeaf2ac61d712bfdd573", download = "836 KB"),
         NativePack("php", "PHP", "PHP interpreter", listOf(Lang.PHP), "php-android-arm64.zip",
-            sha256 = "fbdae46f227c1b780a519dc101c4456e6666791d0da8d97dad93f563abfa7318", download = "85 MB"),
+            sha256 = "de08a5cbf5a71919508a4f168765f7a54d618cc0624c576f6581559a1f33f02c", download = "85 MB"),
     )
 
     fun root(c: Context) = File(c.filesDir, "cpacks").apply { mkdirs() }
