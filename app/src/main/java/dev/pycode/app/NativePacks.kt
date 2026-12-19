@@ -38,9 +38,9 @@ object NativePacks {
             sha256 = "220b843c297ecf05e56c86c33c8c7f8966a8a02911f9102299275f05bfd94e9f", download = "202 MB"),
         // if a pack is built again, its sha256 here must be updated too
         NativePack("node", "TypeScript", "Run .ts files (Node.js)", listOf(Lang.TS), "node-android-arm64.zip",
-            sha256 = "70845fe6d18fe40e99f01f84c0bbb8f3e4edfdd2891a2ef42d4664e6a63866d3", download = "72 MB"),
+            sha256 = "c45dbb79997f69edf474e4d0c353d7acbb678b977dab5ba8c20a3d5ef08bf4d9", download = "72 MB"),
         NativePack("lua", "Lua", "Lua interpreter", listOf(Lang.LUA), "lua-android-arm64.zip",
-            sha256 = "0dcab3def2e0f5e8a7d31664732884bab4bea3bede4938ee5519c4cfbeaba92c", download = "836 KB"),
+            sha256 = "f2208589d313d5a97448f3a89b0c69c1cf35f5f8b4eebeaf2ac61d712bfdd573", download = "836 KB"),
         NativePack("php", "PHP", "PHP interpreter", listOf(Lang.PHP), "php-android-arm64.zip",
             sha256 = "fbdae46f227c1b780a519dc101c4456e6666791d0da8d97dad93f563abfa7318", download = "85 MB"),
     )
