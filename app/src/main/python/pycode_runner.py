@@ -6,6 +6,7 @@ import inspect
 import io
 import json
 import os
+import signal
 import sys
 import threading
 import time
@@ -316,6 +317,81 @@ def _error_info(e, root):
             "file": last["file"] if last else "", "line": last["line"] if last else 0}
 
 
+
+# ---- keeping CodeHub alive: memory guard and leftover child processes
+def _rss_bytes():
+    try:
+        with open("/proc/self/statm") as f:
+            return int(f.read().split()[1]) * os.sysconf("SC_PAGE_SIZE")
+    except Exception:  # noqa
+        return 0
+
+
+def _mem_available():
+    try:
+        with open("/proc/meminfo") as f:
+            for line in f:
+                if line.startswith("MemAvailable:"):
+                    return int(line.split()[1]) * 1024
+    except Exception:  # noqa
+        pass
+    return 0
+
+
+def _start_memory_guard(cb):
+    """Android closes the whole app when it runs out of memory. Stop the program first, with a clear message."""
+    avail = _mem_available()
+    if avail <= 0:
+        return None
+    base = _rss_bytes()
+    allowed = max(256 * 1024 * 1024, int(avail * 0.6))
+    done = threading.Event()
+
+    def watch():
+        while not done.wait(0.15):
+            if _rss_bytes() - base > allowed:
+                _state["reason"] = "memory limit"
+                cb.out("info", "\n[PyCode] Memory limit reached (%d MB) - program stopped to keep CodeHub running.\n" % (allowed // 1048576))
+                stop("memory limit")
+                return
+
+    threading.Thread(target=watch, daemon=True).start()
+    return done
+
+
+def _descendants(pid):
+    kids = {}
+    try:
+        for name in os.listdir("/proc"):
+            if name.isdigit():
+                try:
+                    with open("/proc/%s/stat" % name) as f:
+                        st = f.read()
+                    kids.setdefault(int(st[st.rindex(")") + 2:].split()[1]), []).append(int(name))
+                except Exception:  # noqa
+                    pass
+    except Exception:  # noqa
+        return []
+    out, todo = [], [pid]
+    while todo:
+        for c in kids.get(todo.pop(), []):
+            out.append(c)
+            todo.append(c)
+    return out
+
+
+def _kill_children(cb):
+    """When the script is over, programs it started (subprocess.Popen, os.fork ...) must not keep running unseen."""
+    left = _descendants(os.getpid())
+    for p in left:
+        try:
+            os.kill(p, signal.SIGKILL)
+        except Exception:  # noqa
+            pass
+    if left:
+        cb.out("info", "\n[PyCode] %d background process(es) started by the program were stopped.\n" % len(left))
+
+
 def run(path, cwd, debug, bps_json, root, out_limit_bytes, time_limit_s, stop_on_entry, cb):
     with _lock:
         if _state["running"]:
@@ -337,7 +413,7 @@ def run(path, cwd, debug, bps_json, root, out_limit_bytes, time_limit_s, stop_on
 
     builtins.input = _input
     time.sleep = _cancel_sleep
-    code_, err, timer = 0, None, None
+    code_, err, timer, memguard = 0, None, None, None
     try:
         os.chdir(cwd)
         sys.path.insert(0, os.path.dirname(path))
@@ -356,6 +432,7 @@ def run(path, cwd, debug, bps_json, root, out_limit_bytes, time_limit_s, stop_on
             timer = threading.Timer(time_limit_s, _tl)
             timer.daemon = True
             timer.start()
+        memguard = _start_memory_guard(cb)
         if debug:
             dbg = Debugger(cb, root, json.loads(bps_json or "{}"), stop_on_entry)
             _state["dbg"] = dbg
@@ -379,6 +456,12 @@ def run(path, cwd, debug, bps_json, root, out_limit_bytes, time_limit_s, stop_on
         sys.settrace(None)
         if timer:
             timer.cancel()
+        if memguard:
+            memguard.set()
+        try:
+            _kill_children(cb)
+        except Exception:  # noqa
+            pass
         sys.stdout, sys.stderr, sys.stdin, builtins.input = old[0], old[1], old[2], old[3]
         time.sleep = _real_sleep
         sys.argv = old[4]
