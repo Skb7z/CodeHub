@@ -35,7 +35,7 @@ object NativePacks {
 
     val catalog = listOf(
         NativePack("clang", "Clang", "C and C++ compiler", listOf(Lang.C, Lang.CPP), "clang-android-arm64.zip",
-            sha256 = "d9e5cbfa3838d5fc3de4c226ed6e3b27cd1232c434f9387d92a8cff8afa16934", download = "202 MB"),
+            sha256 = "220b843c297ecf05e56c86c33c8c7f8966a8a02911f9102299275f05bfd94e9f", download = "202 MB"),
         // if a pack is built again, its sha256 here must be updated too
         NativePack("node", "TypeScript", "Run .ts files (Node.js)", listOf(Lang.TS), "node-android-arm64.zip",
             sha256 = "70845fe6d18fe40e99f01f84c0bbb8f3e4edfdd2891a2ef42d4664e6a63866d3", download = "72 MB"),
