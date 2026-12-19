@@ -205,11 +205,11 @@ For questions or licensing inquiries, contact:
 <!--
   ┌──────────────────────────────────────────────────────────────┐
   │  UPDATING THE DOWNLOAD LINK                                  │
-  │  After every new build, change the number "build-5" below    │
-  │  (two lines) to the new build number, e.g. build-6.          │
-  │  Nothing else in this file needs to change.                  │
+  │  After every new build, change ONLY the number in the [apk]  │
+  │  line below: "build-6" -> "build-7" and so on.               │
+  │  The release-notes link always opens the latest release.     │
   └──────────────────────────────────────────────────────────────┘
 -->
-[apk]: https://github.com/Skb7z/CodeHub/releases/download/build-5/CodeHub.apk
-[release]: https://github.com/Skb7z/CodeHub/releases/tag/build-5
+[apk]: https://github.com/Skb7z/CodeHub/releases/download/build-6/CodeHub.apk
+[release]: https://github.com/Skb7z/CodeHub/releases/latest
 [badge]: https://img.shields.io/badge/%E2%AC%87%20%20DOWNLOAD%20APK-Latest%20Version-35D6A0?style=for-the-badge&logo=android&logoColor=black&labelColor=0D1117
