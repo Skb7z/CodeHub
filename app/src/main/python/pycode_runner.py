@@ -395,7 +395,53 @@ def _patch_pil(mod):
     mod._codehub_patched = True
 
 
-_POST_IMPORT = {"matplotlib.pyplot": _patch_pyplot, "PIL.Image": _patch_pil}
+
+
+def _patch_cv2(module):
+    """cv2.imshow() has no window to draw in on Android: save the frame as a picture and show that instead."""
+    targets = [m for m in (sys.modules.get("cv2"), module) if m is not None]
+    if not targets or getattr(targets[0], "_codehub_patched", False):
+        return
+    cv2 = targets[0]
+    wins = {}
+    last = {}
+    orig_waitkey = getattr(cv2, "waitKey", None)
+
+    def imshow(winname, mat):
+        cb = _cur["cb"]
+        if cb is None or _img["dir"] is None:
+            raise RuntimeError("cv2.imshow is not available here")
+        name = str(winname)
+        if name not in wins:
+            wins[name] = _next_image_path()   # one picture per window: later frames replace it
+        path = wins[name]
+        if not cv2.imwrite(path, mat):
+            raise ValueError("cv2.imshow could not save this image")
+        now = time.time()
+        if now - last.get(name, 0) >= 0.3:   # a video loop must not flood the screen
+            last[name] = now
+            cb.image(path)
+
+    def waitkey(delay=0):
+        if delay and delay > 0:
+            time.sleep(delay / 1000.0)
+        return -1   # no keyboard in a window that does not exist; never block forever
+
+    def noop(*a, **k):
+        return None
+
+    cv2.imshow = imshow
+    cv2.waitKey = waitkey
+    for fn in ("namedWindow", "destroyAllWindows", "destroyWindow", "moveWindow", "resizeWindow", "setWindowTitle", "startWindowThread"):
+        setattr(cv2, fn, noop)
+    for m in targets:
+        try:
+            m._codehub_patched = True
+        except Exception:  # noqa
+            pass
+
+
+_POST_IMPORT = {"matplotlib.pyplot": _patch_pyplot, "PIL.Image": _patch_pil, "cv2": _patch_cv2}
 
 
 class _PostImport:
@@ -443,6 +489,18 @@ def _begin_preview(cb):
                 fn(m)
             except Exception:  # noqa
                 pass
+    import warnings
+    orig_warn = warnings.showwarning
+
+    def showwarning(message, category, filename, lineno, file=None, line=None):
+        if file is not None:
+            return orig_warn(message, category, filename, lineno, file, line)
+        try:
+            cb.out("warn", warnings.formatwarning(message, category, filename, lineno, line))
+        except Exception:  # noqa
+            orig_warn(message, category, filename, lineno, file, line)
+
+    warnings.showwarning = showwarning
     had = "listen" in socket.socket.__dict__
     orig = socket.socket.listen
     socks = []
@@ -462,12 +520,17 @@ def _begin_preview(cb):
         return r
 
     socket.socket.listen = listen
-    return had, orig, socks
+    return had, orig, socks, orig_warn
 
 
 def _end_preview(state):
     _cur["cb"] = None
-    had, orig, socks = state
+    had, orig, socks, orig_warn = state
+    try:
+        import warnings
+        warnings.showwarning = orig_warn
+    except Exception:  # noqa
+        pass
     try:
         if had:
             socket.socket.listen = orig
