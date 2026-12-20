@@ -2,12 +2,16 @@
 import builtins
 import ctypes
 import importlib
+import importlib.machinery
 import inspect
 import io
 import json
 import os
 import signal
 import sys
+import shutil
+import socket
+import tempfile
 import threading
 import time
 import traceback
@@ -339,6 +343,146 @@ if _NoDesktopGui not in sys.meta_path:
     sys.meta_path.insert(0, _NoDesktopGui)
 
 
+# ---- Preview of what a program makes: web servers (Flask, http.server ...), matplotlib figures, Pillow images.
+# The app is told through cb.server(host, port) and cb.image(path) and shows them in the preview.
+_cur = {"cb": None}
+_img = {"dir": None, "n": 0}
+
+
+def _next_image_path():
+    _img["n"] += 1
+    os.makedirs(_img["dir"], exist_ok=True)
+    return os.path.join(_img["dir"], "%03d.png" % _img["n"])
+
+
+def _patch_pyplot(mod):
+    if getattr(mod, "_codehub_patched", False):
+        return
+    orig_show = mod.show
+
+    def show(*args, **kwargs):
+        cb = _cur["cb"]
+        if cb is None or _img["dir"] is None:
+            return orig_show(*args, **kwargs)
+        for num in list(mod.get_fignums()):
+            fig = mod.figure(num)
+            path = _next_image_path()
+            fig.savefig(path, format="png", dpi=150, bbox_inches="tight", facecolor=fig.get_facecolor())
+            cb.image(path)
+        mod.close("all")
+
+    mod.show = show
+    mod._codehub_patched = True
+
+
+def _patch_pil(mod):
+    if getattr(mod, "_codehub_patched", False):
+        return
+    orig_show = mod.Image.show
+
+    def show(self, title=None, command=None):
+        cb = _cur["cb"]
+        if cb is None or _img["dir"] is None:
+            return orig_show(self, title, command)
+        path = _next_image_path()
+        try:
+            self.save(path, "PNG")
+        except Exception:  # noqa  (a mode PNG cannot hold, for example CMYK)
+            self.convert("RGB").save(path, "PNG")
+        cb.image(path)
+
+    mod.Image.show = show
+    mod._codehub_patched = True
+
+
+_POST_IMPORT = {"matplotlib.pyplot": _patch_pyplot, "PIL.Image": _patch_pil}
+
+
+class _PostImport:
+    """Runs a patch right after matplotlib.pyplot / PIL.Image are imported (they are found by the normal import system)."""
+    @classmethod
+    def find_spec(cls, name, path=None, target=None):
+        fn = _POST_IMPORT.get(name)
+        if fn is None:
+            return None
+        try:
+            spec = importlib.machinery.PathFinder.find_spec(name, path)
+            loader = spec.loader if spec else None
+            if loader is None or not hasattr(loader, "exec_module"):
+                return None
+            orig = loader.exec_module
+
+            def exec_module(module):
+                orig(module)
+                try:
+                    fn(module)
+                except Exception:  # noqa
+                    pass
+
+            loader.exec_module = exec_module
+            return spec
+        except Exception:  # noqa
+            return None
+
+
+if _PostImport not in sys.meta_path:
+    sys.meta_path.insert(0, _PostImport)
+
+
+def _begin_preview(cb):
+    """Called when a run starts: fresh image folder, headless matplotlib, and a socket hook that reports the first server."""
+    _cur["cb"] = cb
+    base = os.path.join(tempfile.gettempdir(), "codehub_img")
+    shutil.rmtree(base, ignore_errors=True)
+    _img["dir"] = os.path.join(base, "run"); _img["n"] = 0
+    os.environ["MPLBACKEND"] = "Agg"
+    for name, fn in _POST_IMPORT.items():   # already imported in an earlier run of this app session
+        m = sys.modules.get(name)
+        if m is not None:
+            try:
+                fn(m)
+            except Exception:  # noqa
+                pass
+    had = "listen" in socket.socket.__dict__
+    orig = socket.socket.listen
+    socks = []
+    reported = [False]
+
+    def listen(self, *a):
+        r = orig(self, *a)
+        try:
+            if self.family in (socket.AF_INET, socket.AF_INET6) and self.type == socket.SOCK_STREAM:
+                addr = self.getsockname()
+                socks.append(self)
+                if not reported[0] and int(addr[1]) > 0:
+                    reported[0] = True
+                    cb.server(str(addr[0]), int(addr[1]))
+        except Exception:  # noqa
+            pass
+        return r
+
+    socket.socket.listen = listen
+    return had, orig, socks
+
+
+def _end_preview(state):
+    _cur["cb"] = None
+    had, orig, socks = state
+    try:
+        if had:
+            socket.socket.listen = orig
+        else:
+            del socket.socket.listen
+    except Exception:  # noqa
+        pass
+    for sk in socks:   # a server that was not shut down would keep its port busy for the next run
+        try:
+            sk.close()
+        except Exception:  # noqa
+            pass
+
+
+
 # ---- keeping CodeHub alive: memory guard and leftover child processes
 def _rss_bytes():
     try:
@@ -418,7 +562,7 @@ def run(path, cwd, debug, bps_json, root, out_limit_bytes, time_limit_s, stop_on
         if _state["running"]:
             cb.finished(-1, json.dumps({"type": "RuntimeError", "message": "A program is already running", "frames": [], "file": "", "line": 0}), "")
             return
-        _state.update(running=True, tid=threading.get_ident(), stopping=False, reason=None, dbg=None)
+        _state.update(running=True, tid=threading.get_ident(), stopping=False, reason=None, dbg=None, cleaning=False, gen=_state.get("gen", 0) + 1)
     old = (sys.stdout, sys.stderr, sys.stdin, builtins.input, list(sys.argv), os.getcwd(), list(sys.path))
     lim = _Limit(out_limit_bytes if out_limit_bytes and out_limit_bytes > 0 else None)
     sys.stdout, sys.stderr, sys.stdin = _Out(cb, "stdout", lim), _Out(cb, "stderr", lim), _In(cb)
@@ -435,7 +579,9 @@ def run(path, cwd, debug, bps_json, root, out_limit_bytes, time_limit_s, stop_on
     builtins.input = _input
     time.sleep = _cancel_sleep
     code_, err, timer, memguard = 0, None, None, None
+    pv = None
     try:
+        pv = _begin_preview(cb)
         os.chdir(cwd)
         sys.path.insert(0, os.path.dirname(path))
         sys.argv = [path]
@@ -474,26 +620,38 @@ def run(path, cwd, debug, bps_json, root, out_limit_bytes, time_limit_s, stop_on
         code_ = 1
         err = _error_info(e, root)
     finally:
-        sys.settrace(None)
-        if timer:
-            timer.cancel()
-        if memguard:
-            memguard.set()
-        try:
-            _kill_children(cb)
-        except Exception:  # noqa
-            pass
-        sys.stdout, sys.stderr, sys.stdin, builtins.input = old[0], old[1], old[2], old[3]
-        time.sleep = _real_sleep
-        sys.argv = old[4]
-        try:
-            os.chdir(old[5])
-        except Exception:  # noqa
-            pass
-        sys.path[:] = old[6]
-        with _lock:
-            reason = _state["reason"]
-            _state.update(running=False, tid=None, stopping=False, dbg=None)
+        # Stop keeps injecting PyCodeStop every 0.5 s until the run is over; a late one must not abort this clean-up
+        # (a program that was not cleaned up would stay "running" and block every next run).
+        _state["cleaning"] = True
+        reason = None
+        for _attempt in range(20):
+            try:
+                sys.settrace(None)
+                if pv is not None:
+                    _end_preview(pv)
+                if timer:
+                    timer.cancel()
+                if memguard:
+                    memguard.set()
+                try:
+                    _kill_children(cb)
+                except Exception:  # noqa
+                    pass
+                sys.stdout, sys.stderr, sys.stdin, builtins.input = old[0], old[1], old[2], old[3]
+                time.sleep = _real_sleep
+                sys.argv = old[4]
+                try:
+                    os.chdir(old[5])
+                except Exception:  # noqa
+                    pass
+                sys.path[:] = old[6]
+                with _lock:
+                    reason = _state["reason"]
+                    _state.update(running=False, tid=None, stopping=False, dbg=None, cleaning=False)
+                break
+            except PyCodeStop:
+                continue
+
     cb.finished(code_, json.dumps(err) if err else "", reason or "")
 
 
@@ -504,14 +662,14 @@ def stop(reason="user"):
         _state["stopping"] = True
         if reason:
             _state["reason"] = _state["reason"] or reason
-        dbg, tid = _state["dbg"], _state["tid"]
+        dbg, tid, gen = _state["dbg"], _state["tid"], _state["gen"]   # gen: a later run may get the same thread id
     if dbg:
         dbg.command("stop")
 
     def injector():
         while True:
             with _lock:
-                if not _state["running"] or _state["tid"] != tid:
+                if not _state["running"] or _state["tid"] != tid or _state["gen"] != gen or _state.get("cleaning"):
                     return
                 ctypes.pythonapi.PyThreadState_SetAsyncExc(ctypes.c_ulong(tid), ctypes.py_object(PyCodeStop))
             time.sleep(0.5)
