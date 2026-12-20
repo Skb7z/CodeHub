@@ -1,1 +1,10 @@
-
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Programs you run (Flask, http.server ...) listen on this phone; their page opens in the preview over plain http.
+     Every other address keeps Android's default: https only. -->
+<network-security-config>
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">127.0.0.1</domain>
+        <domain includeSubdomains="false">localhost</domain>
+        <domain includeSubdomains="false">[::1]</domain>
+    </domain-config>
+</network-security-config>
