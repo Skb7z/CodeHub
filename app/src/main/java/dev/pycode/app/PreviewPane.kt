@@ -35,6 +35,17 @@ class PreviewPane(private val act: AppCompatActivity, private val miniature: Boo
     /** A .js file ran and drew something on its page (not only console output): called once per run, on the UI thread. */
     var onPage: (() -> Unit)? = null
     private var runId = 0
+    private var urlMode = false        // the pane shows a web server of a running program (Flask, http.server ...)
+    /** Save / Share was tapped under a picture: ("save" or "share", the PNG file). */
+    var onImageAction: ((String, File) -> Unit)? = null
+    /** True while the pane shows a file of the project (HTML, JS ...), as opposed to a server or pictures. */
+    val showsFile: Boolean get() = !urlMode && imgDir == null
+    val rootDir: File get() = root
+    private val emptyJs = "(function(){var b=document.body,has=false;if(b){for(var n=b.firstChild;n;n=n.nextSibling){if(n.nodeType==1){var t=n.tagName;" +
+        "if(t=='SCRIPT'||t=='STYLE'||t=='LINK'||t=='TEMPLATE'||t=='NOSCRIPT'||n.id=='__ch_empty')continue;has=true;break}if(n.nodeType==3&&n.nodeValue.trim()){has=true;break}}}" +
+        "var e=document.getElementById('__ch_empty');if(!has&&!e){e=document.createElement('div');e.id='__ch_empty';e.textContent='This page is empty - nothing to show yet';" +
+        "e.setAttribute('style','position:fixed;left:0;right:0;top:40%;text-align:center;color:#8b949e;font:15px sans-serif;pointer-events:none');document.documentElement.appendChild(e)}" +
+        "if(has&&e)e.remove();return has})()"
     private var imgDir: File? = null   // set while the pane shows pictures made by a Python program (plt.show(), Image.show())
     private val checkJs = "(function(){var b=document.body;if(!b)return false;if(b.getAttribute('style')||b.className)return true;" +
         "for(var n=b.firstChild;n;n=n.nextSibling){if(n.nodeType==1){var t=n.tagName;if(t=='SCRIPT'||t=='STYLE'||t=='LINK'||n.id=='__ch_note')continue;return true}" +
@@ -52,7 +63,18 @@ class PreviewPane(private val act: AppCompatActivity, private val miniature: Boo
         applyAgent()
         web.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(v: WebView, r: WebResourceRequest): WebResourceResponse? = serve(r.url)
-            override fun onPageFinished(v: WebView, url: String?) { if (scriptMode && url?.endsWith("__script__.html") == true) watchForPage() }
+            override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest): Boolean {
+                if (r.url.scheme == "codehub-action") {   // the Save / Share links under a picture
+                    val dir = imgDir; val name = r.url.lastPathSegment
+                    if (dir != null && name != null) onImageAction?.invoke(r.url.host ?: "", File(dir, name))
+                    return true
+                }
+                return false
+            }
+            override fun onPageFinished(v: WebView, url: String?) {
+                if (scriptMode && url?.endsWith("__script__.html") == true) watchForPage()
+                else if (showsFile && !scriptMode && url?.startsWith(host) == true) watchEmpty()
+            }
             override fun onReceivedError(v: WebView, r: WebResourceRequest, e: WebResourceError) { if (r.isForMainFrame) log("error", "Could not load ${r.url}: ${e.description}") }
         }
         web.webChromeClient = object : WebChromeClient() {
@@ -71,12 +93,12 @@ class PreviewPane(private val act: AppCompatActivity, private val miniature: Boo
     }
 
     /** A web server the program started (Flask, http.server ...) on this phone. [label] is the title shown. */
-    fun loadUrl(url: String, label: String) { runId++; scriptMode = false; imgDir = null; rel = label; web.loadUrl(url) }
+    fun loadUrl(url: String, label: String) { runId++; scriptMode = false; imgDir = null; urlMode = true; rel = label; web.loadUrl(url) }
     /** The PNG pictures a Python program showed, in [dir], one under the other. Call again to show newer ones. */
-    fun loadImages(dir: File) { runId++; scriptMode = false; imgDir = dir; rel = "Image"; web.loadUrl(host + "__images__.html?t=" + System.nanoTime()) }
+    fun loadImages(dir: File) { runId++; scriptMode = false; imgDir = dir; urlMode = false; rel = "Image"; web.loadUrl(host + "__images__.html?t=" + System.nanoTime()) }
 
     fun load(projectRoot: File, file: String) {
-        imgDir = null
+        imgDir = null; urlMode = false
         root = projectRoot; rel = file
         scriptMode = rel.substringAfterLast('.', "").lowercase() in setOf("js", "mjs", "cjs")
         web.loadUrl(host + (if (scriptMode) "__script__.html" else Uri.encode(rel, "/")))
@@ -88,9 +110,14 @@ class PreviewPane(private val act: AppCompatActivity, private val miniature: Boo
             if (id == runId && scriptMode) web.evaluateJavascript(checkJs) { r -> if (r == "true" && id == runId) { runId++; onPage?.invoke() } }
         }, delay)
     }
+    /** An HTML page with nothing in <body>: say so, instead of leaving a blank white screen. The note goes away when the page fills up. */
+    private fun watchEmpty() {
+        val id = ++runId
+        for (delay in longArrayOf(500, 2500, 6000)) web.postDelayed({ if (id == runId && showsFile) web.evaluateJavascript(emptyJs, null) }, delay)
+    }
     fun reload() = web.reload()
     /** Stops whatever the page is doing and empties it. */
-    fun stop() { runId++; web.stopLoading(); web.loadUrl("about:blank"); scriptMode = false; imgDir = null }
+    fun stop() { runId++; web.stopLoading(); web.loadUrl("about:blank"); scriptMode = false; imgDir = null; urlMode = false }
     fun destroy() = web.destroy()
     val isScript: Boolean get() = scriptMode
     val fileName: String get() = rel
@@ -140,9 +167,9 @@ class PreviewPane(private val act: AppCompatActivity, private val miniature: Boo
         imgDir?.let { dir ->
             val h = mapOf("Cache-Control" to "no-store")
             if (path == "__images__.html") {
-                val imgs = (dir.listFiles { f -> f.extension == "png" }?.sortedBy { it.name } ?: emptyList()).joinToString("") { "<img src=\"/__img__/${it.name}\">" }
+                val imgs = (dir.listFiles { f -> f.extension == "png" }?.sortedBy { it.name } ?: emptyList()).joinToString("") { "<img src=\"/__img__/${it.name}\"><div class=\"b\"><a href=\"codehub-action://save/${it.name}\">Save</a><a href=\"codehub-action://share/${it.name}\">Share</a></div>" }
                 val page = "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>Image</title>" +
-                    "<style>body{margin:0;background:#fff}img{display:block;max-width:100%;height:auto;margin:8px auto}</style></head><body>$imgs</body></html>"
+                    "<style>body{margin:0;background:#fff}img{display:block;max-width:100%;height:auto;margin:8px auto 0}.b{display:flex;justify-content:center;gap:12px;margin:6px 0 16px}a{font:14px sans-serif;color:#0969da;text-decoration:none;padding:6px 16px;border:1px solid #d0d7de;border-radius:16px}</style></head><body>$imgs</body></html>"
                 return WebResourceResponse("text/html", "utf-8", 200, "OK", h, ByteArrayInputStream(page.toByteArray()))
             }
             if (path.startsWith("__img__/")) {

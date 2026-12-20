@@ -112,6 +112,8 @@ class SettingsActivity : AppCompatActivity() {
                 stepper("Font size", "Size of the output text", "termFontSize", 14, 8, 28, 1, { "$it px" })
                 toggle("Clear before each run", "Start with an empty output every time", "clearOnRun", true)
                 toggle("Script view", "Show the output above your code (side by side when the phone is turned), so you see both at once", "splitDefault", false)
+                toggle("Auto-refresh preview", "In Script view, reload the page by itself when you save an HTML, CSS or JS file", "autoRefresh", true)
+                toggle("Open PDF and Excel files", "When a program makes a .pdf or .xlsx file, show it right away", "openDocs", true)
             }
             "Files" -> {
                 group("Saving")

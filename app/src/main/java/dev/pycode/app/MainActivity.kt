@@ -45,7 +45,7 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
         const val M_NEW = 1; const val M_OPEN = 2; const val M_PROJECT = 3; const val M_RUN = 4; const val M_SAVE = 5; const val M_SAVEAS = 6
         const val M_SPLIT = 7; const val M_TERM = 8; const val M_DEBUG = 9; const val M_FIND = 10; const val M_REPLACE = 11; const val M_GOTO = 12
         const val M_FORMAT = 13; const val M_PALETTE = 14; const val M_PKGS = 15; const val M_SETTINGS = 16; const val M_RECENT = 17
-        const val M_ENTRY = 18; const val M_EXPORT_FILE = 19; const val M_SHORTCUTS = 20; const val M_FOLD = 21; const val M_UNDO = 22; const val M_REDO = 23; const val M_REPORT = 24; const val M_COLOR = 25; const val M_MORE = 26
+        const val M_ENTRY = 18; const val M_EXPORT_FILE = 19; const val M_SHORTCUTS = 20; const val M_FOLD = 21; const val M_UNDO = 22; const val M_REDO = 23; const val M_REPORT = 24; const val M_COLOR = 25; const val M_MORE = 26; const val M_SNIPPET = 27; const val M_PSEARCH = 28
     }
 
     private lateinit var ws: Workspace
@@ -91,6 +91,9 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
     private var previewActive = false  // Script view is showing a web page: the header has refresh / console / more instead of Run again / Stop
     private var webShown = false      // Script view: the page is shown in the output panel instead of the text output
     private var paneLoaded = false
+    private var runRoot: File? = null; private var runStart = 0L   // where the last run worked and when it began: to find the PDF / Excel files it made
+    private var lastErrKind = TerminalView.STDERR
+    private var refreshTask: Runnable? = null
     private var serverShown = false   // this Python run started a web server and its page was opened in the preview
     private var jsHasPage = false     // the .js file in Script view drew something on its page: then the preview is available
     private var outputTabKey: String? = null   // the tab whose run produced the output panel; Script view shows that output only while this tab is open
@@ -294,7 +297,7 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
         debugPanel.visibility = View.GONE
         previewPane = PreviewPane(this, true) { lvl, text ->
             runOnUiThread { terminal.append(text + "\n", when (lvl) { "error" -> TerminalView.STDERR; "warn" -> "warn"; else -> TerminalView.STDOUT }) }
-        }.apply { visibility = View.GONE; onPage = { jsHasPage = true; webShown = true; updateHeader(); setPanelMode("term") } }
+        }.apply { visibility = View.GONE; onImageAction = { a, f -> if (a == "save") ImageActions.save(this@MainActivity, f) else ImageActions.share(this@MainActivity, f) }; onPage = { jsHasPage = true; webShown = true; updateHeader(); setPanelMode("term") } }
         frame.addView(terminal, FrameLayout.LayoutParams(MATCH, MATCH)); frame.addView(debugPanel, FrameLayout.LayoutParams(MATCH, MATCH))
         frame.addView(previewPane, FrameLayout.LayoutParams(MATCH, MATCH))
         termPanel.addView(frame, lp(MATCH, 0, 1f))
@@ -529,6 +532,8 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
             M_REPORT -> Report.send(this); M_FOLD -> editor.cmd("foldAll"); M_UNDO -> perform(Act.UNDO); M_REDO -> perform(Act.REDO)
             M_EXPORT_FILE -> exportCurrent(); M_PALETTE -> perform(Act.PALETTE); M_COLOR -> colorPickerDialog()
             M_PKGS -> startActivity(Intent(this, PackagesActivity::class.java).putExtra("project", ws.project(curProject).absolutePath))
+            M_PSEARCH -> ProjectSearch.show(this, ws.project(curProject)) { f, line -> openFileTab(f, line) }
+            M_SNIPPET -> current?.let { t -> Snippets.show(this, Lang.of(t.name)) { editor.insert(it); editor.focus() } } ?: toast("Open a file first")
             M_SHORTCUTS -> startActivity(Intent(this, ShortcutsActivity::class.java))
             M_SETTINGS -> startActivity(Intent(this, SettingsActivity::class.java))
         }
@@ -540,7 +545,7 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
         val rows = listOf(
             Triple(R.drawable.ic_search, "Search", M_FIND), Triple(R.drawable.ic_goto, "Go to line", M_GOTO),
             Triple(R.drawable.ic_undo, "Undo", M_UNDO), Triple(R.drawable.ic_redo, "Redo", M_REDO),
-            Triple(R.drawable.ic_m_color, "Color Picker", M_COLOR),
+            Triple(R.drawable.ic_m_color, "Color Picker", M_COLOR), Triple(R.drawable.ic_search, "Search in project", M_PSEARCH), Triple(R.drawable.ic_m_file, "Snippets", M_SNIPPET),
             Triple(R.drawable.ic_m_bug, "Run & Debug", M_DEBUG), Triple(R.drawable.ic_terminal, "Script view", M_SPLIT))
         val holder = arrayOfNulls<PopupWindow>(1)
         val col = linear(this)
@@ -797,7 +802,10 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
     private fun recoveryFile(key: String) = File(ws.recoveryDir, (key.hashCode().toLong() and 0xffffffffL).toString() + ".txt")
     private fun writeRecovery(t: Tab, text: String) { try { ws.atomicWrite(recoveryFile(t.key), text) } catch (_: Exception) { } }
 
+    private fun openDoc(f: File) = startActivity(Intent(this, DocViewerActivity::class.java).putExtra("path", f.absolutePath))
+
     fun openFileTab(f: File, line: Int = 1, col: Int = 1): Tab? {
+        if (f.isFile && f.extension.lowercase() in setOf("pdf", "xlsx")) { openDoc(f); return null }   // not text: show it in the viewer
         tabs.firstOrNull { it.file?.absolutePath == f.absolutePath }?.let { switchTo(it); if (line > 1) editor.gotoLine(line, col); return it }
         if (f.name.startsWith(".hub-run-")) { toast("This is a temporary file CodeHub makes to run a .hub file - open the .hub file instead"); return null }
         if (!f.isFile) return null
@@ -877,7 +885,7 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
                     .setNeutralButton("Cancel") { _, _ -> done(false) }.show()
                 return@getText
             }
-            try { writeTab(t, text, manual); if (Lang.of(t.name) == Lang.AUTO) editor.setLang(t.id, editorLang(t.name, text)); done(true) } catch (e: Exception) { toast("Save failed: ${e.message}"); done(false) }
+            try { writeTab(t, text, manual); if (Lang.of(t.name) == Lang.AUTO) editor.setLang(t.id, editorLang(t.name, text)); autoRefreshPreview(t); done(true) } catch (e: Exception) { toast("Save failed: ${e.message}"); done(false) }
         }
     }
 
@@ -950,7 +958,7 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
             if (Prefs.bool("autosave", true) && !exec.running) {
                 val st = FileIo.stamp(this, t.file, t.uri)
                 if (t.stamp != 0L && st != 0L && st != t.stamp) { t.conflict = true; updateStatus(); return@getText }
-                try { writeTab(t, text, false) } catch (_: Exception) { }
+                try { writeTab(t, text, false); autoRefreshPreview(t) } catch (_: Exception) { }
             }
         }
     }
@@ -1181,6 +1189,7 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
         cmds += Cmd("Toggle Script View", "", { onMenu(M_SPLIT) }); cmds += Cmd("Toggle Terminal", "", { showTerminal(!termVisible) })
         cmds += Cmd("Run project entry point", "", { runEntry() }); cmds += Cmd("Clear Terminal", "", { terminal.clear() })
         cmds += Cmd("Stop execution", "", { stopRun() }); cmds += Cmd("Package Manager", "", { onMenu(M_PKGS) }); cmds += Cmd("Settings", "", { onMenu(M_SETTINGS) })
+        cmds += Cmd("Snippets", "", { onMenu(M_SNIPPET) }); cmds += Cmd("Search in project", "", { onMenu(M_PSEARCH) })
         cmds += Cmd("Keyboard shortcuts", "", { onMenu(M_SHORTCUTS) }); cmds += Cmd("Recent files", "", { recentDialog() })
         val shown = ArrayList(cmds)
         val lv = ListView(this)
@@ -1238,6 +1247,7 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
     /** The file type decides how it runs: Python on the phone, web pages in a preview, SQL on the phone, JavaScript in a console page. */
     private fun dispatchRun(file: File, cwd: File, root: File, debug: Boolean, tab: Tab?) {
         outputTabKey = tab?.key
+        runRoot = root; runStart = System.currentTimeMillis()
         when (Lang.of(file.name)) {
             Lang.PYTHON -> launchRun(file, cwd, root, debug, tab)
             Lang.HTML -> openPreview(root, file)
@@ -1421,7 +1431,68 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
             }.setNegativeButton("Keep waiting", null).show()
     }
 
-    override fun onOut(kind: String, text: String) { terminal.append(text, kind) }
+    private val rxAccessLog = Regex("""^\S+ - - \[[^\]]*\] ".*""")
+    private val rxInfoLine = Regex("""^(INFO|DEBUG)[: ]""")
+    private val rxWarnLine = Regex("""^(WARNING|WARN)[: ]|^\w*Warning: """)
+    /** stderr is not always an error: server logs are grey and warnings yellow, only the rest stays red. */
+    private fun errKind(line: String): String = when {
+        rxAccessLog.containsMatchIn(line) || line.startsWith(" * ") || line.startsWith("Press CTRL+C") || rxInfoLine.containsMatchIn(line) -> TerminalView.INFO
+        line.startsWith("WARNING: This is a development server") || rxWarnLine.containsMatchIn(line) -> "warn"
+        else -> TerminalView.STDERR
+    }
+
+    override fun onOut(kind: String, text: String) {
+        if (kind != TerminalView.STDERR) terminal.append(text, kind)
+        else {
+            var i = 0
+            while (i < text.length) {
+                val nl = text.indexOf('\n', i); val j = if (nl < 0) text.length else nl + 1
+                val line = text.substring(i, j); i = j
+                val k = when {
+                    line.isBlank() -> lastErrKind
+                    line[0].isWhitespace() && lastErrKind != TerminalView.STDERR -> lastErrKind   // the indented code line under a warning
+                    else -> errKind(line)
+                }
+                terminal.append(line, k)
+                if (!line.isBlank()) lastErrKind = k
+            }
+        }
+        PreviewActivity.current?.get()?.appendServerLog(kind, text)
+    }
+
+    /** A run made PDF or Excel files: show them (one opens at once, several are offered in a list). */
+    private fun offerCreatedDocs() {
+        if (!Prefs.bool("openDocs", true)) return
+        val root = runRoot ?: return
+        val skip = setOf("pypackages", "node_modules", "__pycache__", "build")
+        val found = ArrayList<File>()
+        fun walk(d: File, depth: Int) {
+            d.listFiles()?.forEach { c ->
+                if (c.isLink()) return@forEach
+                if (c.isDirectory) { if (depth < 2 && c.name !in skip && !c.name.startsWith(".")) walk(c, depth + 1) }
+                else if (c.extension.lowercase() in setOf("pdf", "xlsx") && c.length() > 0 && c.lastModified() >= runStart - 1000) found.add(c)
+            }
+        }
+        walk(root, 0)
+        when {
+            found.isEmpty() -> {}
+            found.size == 1 -> openDoc(found[0])
+            else -> AlertDialog.Builder(this).setTitle("Files made by this run")
+                .setItems(found.map { it.relativeTo(root).path }.toTypedArray()) { _, i -> openDoc(found[i]) }.setNegativeButton("Close", null).show()
+        }
+    }
+
+    /** Script view: when a web file of the shown page is saved, the preview reloads by itself. */
+    private fun autoRefreshPreview(t: Tab) {
+        if (!Prefs.bool("autoRefresh", true) || !previewActive || !previewPane.showsFile) return
+        val f = t.file ?: return
+        if (f.extension.lowercase() !in setOf("html", "htm", "css", "js", "mjs", "cjs", "json", "svg")) return
+        if (!f.absolutePath.startsWith(previewPane.rootDir.absolutePath)) return
+        refreshTask?.let { terminal.removeCallbacks(it) }
+        val task = Runnable { if (previewActive && previewPane.showsFile) { if (Prefs.bool("clearOnRun", true)) terminal.clear(); previewPane.reload() } }
+        refreshTask = task
+        terminal.postDelayed(task, 500)
+    }
 
     /** The program started a web server (Flask, http.server ...): open it, like an HTML file. */
     override fun onServer(host: String, port: Int) {
@@ -1473,6 +1544,7 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
     }
 
     override fun onFinished(code: Int, err: JSONObject?, reason: String, millis: Long) {
+        if (code == 0 && err == null) offerCreatedDocs()
         if (serverShown) {   // the server is gone with the program: go back from its page to the output
             serverShown = false
             if (previewActive) { previewPane.stop(); paneLoaded = false; showOutputText() }

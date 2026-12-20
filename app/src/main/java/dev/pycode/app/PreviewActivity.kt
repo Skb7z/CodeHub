@@ -20,8 +20,21 @@ class PreviewActivity : AppCompatActivity() {
     private var pageFound = false
     /** True when this screen shows pictures of a Python program (plt.show(), Image.show()). */
     var isImages = false; private set
+    /** True when this screen shows the web page of a program that is running (Flask, http.server ...). */
+    var isServer = false; private set
 
     companion object { var current: java.lang.ref.WeakReference<PreviewActivity>? = null }
+
+    /** Output of the running Python program (the server log): shown in this screen's console, next to the page's own console messages. */
+    fun appendServerLog(kind: String, text: String) {
+        if (!isServer) return
+        runOnUiThread {
+            val c = when (kind) { "stderr" -> "#FF7B72"; "warn" -> "#FFD43B"; "info" -> "#8B949E"; else -> "#E6EDF3" }
+            val sp = android.text.SpannableString(text); sp.setSpan(android.text.style.ForegroundColorSpan(Color.parseColor(c)), 0, sp.length, 0)
+            consoleBox.append(sp)
+            consoleScroll.post { consoleScroll.fullScroll(View.FOCUS_DOWN) }
+        }
+    }
 
     /** Python made more pictures while this screen is open: show them all. */
     fun showImages(dir: File) = pane.loadImages(dir)
@@ -30,7 +43,7 @@ class PreviewActivity : AppCompatActivity() {
         super.onCreate(s)
         current = java.lang.ref.WeakReference(this)
         val url = intent.getStringExtra("url"); val imgDir = intent.getStringExtra("images")
-        isImages = imgDir != null
+        isImages = imgDir != null; isServer = url != null
         val root = File(intent.getStringExtra("root") ?: ""); val rel = intent.getStringExtra("file") ?: "index.html"
         val title = when { url != null -> url.removePrefix("http://").trimEnd('/'); isImages -> "Image"; else -> rel }
         val scriptMode = url == null && imgDir == null && rel.substringAfterLast('.', "").lowercase() in setOf("js", "mjs", "cjs")
@@ -58,7 +71,7 @@ class PreviewActivity : AppCompatActivity() {
         else col.addView(pane, LinearLayout.LayoutParams(MATCH, 0, 1f))
 
         consoleBox = TextView(this).apply { typeface = Typeface.MONOSPACE; textSize = 12f; setTextColor(color(R.color.text)); setPadding(dp(12), dp(8), dp(12), dp(8)) }
-        consoleScroll = ScrollView(this).apply { visibility = if (scriptMode) View.VISIBLE else View.GONE; setBackgroundColor(Color.parseColor("#0D1117")); addView(consoleBox) }
+        consoleScroll = ScrollView(this).apply { visibility = if (scriptMode || url != null) View.VISIBLE else View.GONE; setBackgroundColor(Color.parseColor("#0D1117")); addView(consoleBox) }
         if (scriptMode) col.addView(consoleScroll, LinearLayout.LayoutParams(MATCH, 0, 1f))
         else col.addView(consoleScroll, LinearLayout.LayoutParams(MATCH, dp(170)))
         setContentView(col)
@@ -69,6 +82,7 @@ class PreviewActivity : AppCompatActivity() {
             override fun handleOnBackPressed() { if (pane.web.canGoBack()) pane.web.goBack() else finish() }
         })
         if (scriptMode) pane.onPage = { showPage(col) }
+        pane.onImageAction = { action, f -> if (action == "save") ImageActions.save(this, f) else ImageActions.share(this, f) }
         when {
             url != null -> pane.loadUrl(url, title)
             imgDir != null -> pane.loadImages(File(imgDir))
