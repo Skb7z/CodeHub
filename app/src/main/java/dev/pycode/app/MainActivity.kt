@@ -91,6 +91,7 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
     private var previewActive = false  // Script view is showing a web page: the header has refresh / console / more instead of Run again / Stop
     private var webShown = false      // Script view: the page is shown in the output panel instead of the text output
     private var paneLoaded = false
+    private var serverShown = false   // this Python run started a web server and its page was opened in the preview
     private var jsHasPage = false     // the .js file in Script view drew something on its page: then the preview is available
     private var outputTabKey: String? = null   // the tab whose run produced the output panel; Script view shows that output only while this tab is open
     private var bodyMode = ""         // "std" | "col" (output above, code below) | "row" (code left, output right)
@@ -1371,6 +1372,7 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
         lastRun = { if (!busy) launchRun(file, cwd, root, debug, tab) }
         debugRun = debug
         listOf("term", "vars", "stack", "watch").forEach { panelTabs[it]?.visibility = if (debug) View.VISIBLE else View.GONE }
+        serverShown = false
         showOutputText(); showTerminal(true); setPanelMode("term"); firstPause = true
         if (Prefs.bool("clearOnRun", true) && !hubContinue) terminal.clear()
         if (debug) terminal.append("[debug mode - tracing enabled, may be slower]\n", TerminalView.INFO)
@@ -1420,6 +1422,33 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
     }
 
     override fun onOut(kind: String, text: String) { terminal.append(text, kind) }
+
+    /** The program started a web server (Flask, http.server ...): open it, like an HTML file. */
+    override fun onServer(host: String, port: Int) {
+        if (serverShown) return
+        serverShown = true
+        val url = "http://" + (if (host == "::1") "[::1]" else "127.0.0.1") + ":" + port + "/"
+        if (!Prefs.bool("splitDefault", false)) { startActivity(android.content.Intent(this, PreviewActivity::class.java).putExtra("url", url)); return }
+        previewPane.visibility = View.VISIBLE
+        previewPane.loadUrl(url, "127.0.0.1:$port")
+        paneLoaded = true; previewActive = true; webShown = true; jsHasPage = false
+        showTerminal(true); setPanelMode("term"); updateHeader(); updateStatus()
+    }
+
+    /** The program showed a picture (plt.show(), Image.show()): open it in the preview. */
+    override fun onImage(path: String) {
+        val dir = File(path).parentFile ?: return
+        if (!Prefs.bool("splitDefault", false)) {
+            val open = PreviewActivity.current?.get()
+            if (open != null && !open.isFinishing && open.isImages) open.showImages(dir)
+            else startActivity(android.content.Intent(this, PreviewActivity::class.java).putExtra("images", dir.absolutePath))
+            return
+        }
+        previewPane.visibility = View.VISIBLE
+        previewPane.loadImages(dir)
+        paneLoaded = true; previewActive = true; webShown = true; jsHasPage = false
+        showTerminal(true); setPanelMode("term"); updateHeader(); updateStatus()
+    }
     override fun onInputRequest(prompt: String) {
         inputRow.visibility = View.VISIBLE; inputField.hint = "Input…"; inputField.setText(""); inputField.requestFocus()
         (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).showSoftInput(inputField, InputMethodManager.SHOW_IMPLICIT)
@@ -1444,6 +1473,10 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
     }
 
     override fun onFinished(code: Int, err: JSONObject?, reason: String, millis: Long) {
+        if (serverShown) {   // the server is gone with the program: go back from its page to the output
+            serverShown = false
+            if (previewActive) { previewPane.stop(); paneLoaded = false; showOutputText() }
+        }
         inputRow.visibility = View.GONE; debugBar.visibility = View.GONE; debugPanel.clear()
         editor.setReadOnly(false); editor.clearMarks()
         val secs = "%.2f".format(millis / 1000.0)

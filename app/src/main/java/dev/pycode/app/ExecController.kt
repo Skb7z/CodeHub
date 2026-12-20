@@ -18,6 +18,10 @@ class RunnerCallback(private val ctl: ExecController) {
     fun requestInput(prompt: String): String? = ctl.onRequestInput(prompt)
     fun paused(json: String) = ctl.onPaused(json)
     fun finished(code: Int, err: String, reason: String) = ctl.onFinished(code, err, reason)
+    /** The program started listening on a port (Flask, http.server ...): the app opens it in the preview. */
+    fun server(host: String, port: Int) = ctl.onServer(host, port)
+    /** The program showed a picture (plt.show(), Image.show()): [path] is a PNG file. */
+    fun image(path: String) = ctl.onImage(path)
 }
 
 /** Runs Python on a background thread (never on the UI thread) and relays output/input/debug events to the UI. */
@@ -25,6 +29,8 @@ class ExecController(private val listener: Listener) {
     interface Listener {
         fun onOut(kind: String, text: String); fun onInputRequest(prompt: String); fun onPaused(json: String)
         fun onFinished(code: Int, err: JSONObject?, reason: String, millis: Long); fun onStopStuck()
+        fun onServer(host: String, port: Int) {}
+        fun onImage(path: String) {}
     }
 
     private val ui = Handler(Looper.getMainLooper())
@@ -143,6 +149,8 @@ class ExecController(private val listener: Listener) {
         return line
     }
     internal fun onPaused(json: String) { ui.post { listener.onPaused(json) } }
+    internal fun onServer(host: String, port: Int) { ui.post { listener.onServer(host, port) } }
+    internal fun onImage(path: String) { ui.post { listener.onImage(path) } }
     internal fun onFinished(code: Int, err: String, reason: String) {
         val e = if (err.isNotEmpty()) JSONObject(err) else null
         ui.post { finish(code, e, reason) }

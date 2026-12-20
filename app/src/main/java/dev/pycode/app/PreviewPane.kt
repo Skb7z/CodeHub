@@ -35,6 +35,7 @@ class PreviewPane(private val act: AppCompatActivity, private val miniature: Boo
     /** A .js file ran and drew something on its page (not only console output): called once per run, on the UI thread. */
     var onPage: (() -> Unit)? = null
     private var runId = 0
+    private var imgDir: File? = null   // set while the pane shows pictures made by a Python program (plt.show(), Image.show())
     private val checkJs = "(function(){var b=document.body;if(!b)return false;if(b.getAttribute('style')||b.className)return true;" +
         "for(var n=b.firstChild;n;n=n.nextSibling){if(n.nodeType==1){var t=n.tagName;if(t=='SCRIPT'||t=='STYLE'||t=='LINK'||n.id=='__ch_note')continue;return true}" +
         "if(n.nodeType==3&&n.nodeValue.trim())return true}return false})()"
@@ -69,7 +70,13 @@ class PreviewPane(private val act: AppCompatActivity, private val miniature: Boo
         addView(web, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
     }
 
+    /** A web server the program started (Flask, http.server ...) on this phone. [label] is the title shown. */
+    fun loadUrl(url: String, label: String) { runId++; scriptMode = false; imgDir = null; rel = label; web.loadUrl(url) }
+    /** The PNG pictures a Python program showed, in [dir], one under the other. Call again to show newer ones. */
+    fun loadImages(dir: File) { runId++; scriptMode = false; imgDir = dir; rel = "Image"; web.loadUrl(host + "__images__.html?t=" + System.nanoTime()) }
+
     fun load(projectRoot: File, file: String) {
+        imgDir = null
         root = projectRoot; rel = file
         scriptMode = rel.substringAfterLast('.', "").lowercase() in setOf("js", "mjs", "cjs")
         web.loadUrl(host + (if (scriptMode) "__script__.html" else Uri.encode(rel, "/")))
@@ -83,7 +90,7 @@ class PreviewPane(private val act: AppCompatActivity, private val miniature: Boo
     }
     fun reload() = web.reload()
     /** Stops whatever the page is doing and empties it. */
-    fun stop() { runId++; web.stopLoading(); web.loadUrl("about:blank"); scriptMode = false }
+    fun stop() { runId++; web.stopLoading(); web.loadUrl("about:blank"); scriptMode = false; imgDir = null }
     fun destroy() = web.destroy()
     val isScript: Boolean get() = scriptMode
     val fileName: String get() = rel
@@ -130,6 +137,19 @@ class PreviewPane(private val act: AppCompatActivity, private val miniature: Boo
     private fun serve(u: Uri): WebResourceResponse? {
         if (u.host != "codehub.local") return null
         val path = Uri.decode(u.path ?: "/").trimStart('/').ifEmpty { rel }
+        imgDir?.let { dir ->
+            val h = mapOf("Cache-Control" to "no-store")
+            if (path == "__images__.html") {
+                val imgs = (dir.listFiles { f -> f.extension == "png" }?.sortedBy { it.name } ?: emptyList()).joinToString("") { "<img src=\"/__img__/${it.name}\">" }
+                val page = "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>Image</title>" +
+                    "<style>body{margin:0;background:#fff}img{display:block;max-width:100%;height:auto;margin:8px auto}</style></head><body>$imgs</body></html>"
+                return WebResourceResponse("text/html", "utf-8", 200, "OK", h, ByteArrayInputStream(page.toByteArray()))
+            }
+            if (path.startsWith("__img__/")) {
+                val f = File(dir, path.removePrefix("__img__/").substringAfterLast('/'))
+                if (f.isFile) return WebResourceResponse("image/png", null, 200, "OK", h, FileInputStream(f))
+            }
+        }
         if (scriptMode && path == "__script__.html") {
             val src = File(root, rel).let { try { it.readText() } catch (_: Exception) { "" } }
             val module = rel.endsWith(".mjs") || Regex("(?m)^\\s*(import|export)\\s").containsMatchIn(src)

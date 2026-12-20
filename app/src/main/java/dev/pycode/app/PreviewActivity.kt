@@ -18,18 +18,29 @@ class PreviewActivity : AppCompatActivity() {
     private lateinit var consoleBtn: TextView
     private lateinit var moreBtn: TextView
     private var pageFound = false
+    /** True when this screen shows pictures of a Python program (plt.show(), Image.show()). */
+    var isImages = false; private set
+
+    companion object { var current: java.lang.ref.WeakReference<PreviewActivity>? = null }
+
+    /** Python made more pictures while this screen is open: show them all. */
+    fun showImages(dir: File) = pane.loadImages(dir)
 
     override fun onCreate(s: Bundle?) {
         super.onCreate(s)
+        current = java.lang.ref.WeakReference(this)
+        val url = intent.getStringExtra("url"); val imgDir = intent.getStringExtra("images")
+        isImages = imgDir != null
         val root = File(intent.getStringExtra("root") ?: ""); val rel = intent.getStringExtra("file") ?: "index.html"
-        val scriptMode = rel.substringAfterLast('.', "").lowercase() in setOf("js", "mjs", "cjs")
+        val title = when { url != null -> url.removePrefix("http://").trimEnd('/'); isImages -> "Image"; else -> rel }
+        val scriptMode = url == null && imgDir == null && rel.substringAfterLast('.', "").lowercase() in setOf("js", "mjs", "cjs")
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(color(R.color.bg_main)) }
 
         val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setBackgroundColor(color(R.color.bg_secondary)); setPadding(dp(4), 0, dp(8), 0) }
         fun btn(t: String, click: () -> Unit) = TextView(this).apply { text = t; textSize = 20f; gravity = Gravity.CENTER; setTextColor(color(R.color.text)); isClickable = true; setOnClickListener { click() } }
         bar.addView(backButton { finish() }, LinearLayout.LayoutParams(dp(48), dp(52)))
         val titles = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        titles.addView(TextView(this).apply { text = rel; textSize = 15f; setTypeface(typeface, Typeface.BOLD); setTextColor(color(R.color.text)); maxLines = 1 })
+        titles.addView(TextView(this).apply { text = title; textSize = 15f; setTypeface(typeface, Typeface.BOLD); setTextColor(color(R.color.text)); maxLines = 1 })
         modeText = TextView(this).apply { textSize = 11.5f; setTextColor(color(R.color.text_secondary)); maxLines = 1 }
         titles.addView(modeText)
         bar.addView(titles, LinearLayout.LayoutParams(0, WRAP, 1f))
@@ -58,7 +69,11 @@ class PreviewActivity : AppCompatActivity() {
             override fun handleOnBackPressed() { if (pane.web.canGoBack()) pane.web.goBack() else finish() }
         })
         if (scriptMode) pane.onPage = { showPage(col) }
-        pane.load(root, rel)
+        when {
+            url != null -> pane.loadUrl(url, title)
+            imgDir != null -> pane.loadImages(File(imgDir))
+            else -> pane.load(root, rel)
+        }
     }
 
     /** The .js file drew something: show its page above the console, like an HTML file. */
@@ -80,7 +95,7 @@ class PreviewActivity : AppCompatActivity() {
         m.show()
     }
 
-    override fun onDestroy() { pane.destroy(); super.onDestroy() }
+    override fun onDestroy() { if (current?.get() === this) current = null; pane.destroy(); super.onDestroy() }
 
     private fun log(level: String, text: String) {
         runOnUiThread {
