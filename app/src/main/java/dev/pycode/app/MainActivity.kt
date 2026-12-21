@@ -546,7 +546,7 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
         val rows = listOf(
             Triple(R.drawable.ic_search, "Search", M_FIND), Triple(R.drawable.ic_goto, "Go to line", M_GOTO),
             Triple(R.drawable.ic_undo, "Undo", M_UNDO), Triple(R.drawable.ic_redo, "Redo", M_REDO),
-            Triple(R.drawable.ic_m_color, "Color Picker", M_COLOR), Triple(R.drawable.ic_search, "Search in project", M_PSEARCH), Triple(R.drawable.ic_m_file, "Snippets", M_SNIPPET),
+            Triple(R.drawable.ic_m_color, "Color Picker", M_COLOR), Triple(R.drawable.ic_search, "Search in project", M_PSEARCH),
             Triple(R.drawable.ic_m_bug, "Run & Debug", M_DEBUG), Triple(R.drawable.ic_terminal, "Script view", M_SPLIT))
         val holder = arrayOfNulls<PopupWindow>(1)
         val col = linear(this)
