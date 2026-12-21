@@ -6,6 +6,8 @@ enum class Lang(val id: String, val label: String, val exts: List<String>) {
     HTML("html", "HTML", listOf("html", "htm")),
     CSS("css", "CSS", listOf("css")),
     JS("javascript", "JavaScript", listOf("js", "mjs", "cjs")),
+    /** React pages: needs React and Babel from Packages (JavaScript). The editor treats it as JavaScript. */
+    JSX("javascript", "JSX (React)", listOf("jsx")),
     SQL("sql", "SQL", listOf("sql")),
     /** C and C++ need a compiler pack from Packages (downloaded once, not part of the app). */
     C("c", "C", listOf("c", "h")),
@@ -19,13 +21,13 @@ enum class Lang(val id: String, val label: String, val exts: List<String>) {
     /** One file for anything: no suggestions, and Run works out from the code what it is (page, script, SQL, Python...). */
     AUTO("auto", "Any language", listOf("hub"));
 
-    val runnable: Boolean get() = this == PYTHON || this == HTML || this == CSS || this == JS || this == SQL || this == C || this == CPP || this == TS || this == LUA || this == PHP || this == AUTO
+    val runnable: Boolean get() = this == PYTHON || this == HTML || this == CSS || this == JS || this == JSX || this == SQL || this == C || this == CPP || this == TS || this == LUA || this == PHP || this == AUTO
     val isNative: Boolean get() = this == C || this == CPP || this == TS || this == LUA || this == PHP
 
     companion object {
         /** Extensions you can pick when creating a file, with a short description, in the order shown. */
         val choices = listOf(
-            ".py" to "Python", ".html" to "HTML page", ".css" to "CSS styles", ".js" to "JavaScript", ".sql" to "SQL (SQLite)",
+            ".py" to "Python", ".html" to "HTML page", ".css" to "CSS styles", ".js" to "JavaScript", ".jsx" to "React JSX", ".sql" to "SQL (SQLite)",
             ".c" to "C", ".cpp" to "C++", ".ts" to "TypeScript", ".lua" to "Lua", ".php" to "PHP", ".json" to "JSON data", ".md" to "Markdown notes", ".txt" to "Plain text", ".hub" to "Any language (auto)")
         val pickable = choices.map { it.first }
         val allExts: Set<String> = values().flatMap { it.exts }.toSet()

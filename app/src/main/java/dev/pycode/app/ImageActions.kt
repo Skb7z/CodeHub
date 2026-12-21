@@ -34,6 +34,31 @@ object ImageActions {
         } catch (e: Exception) { Toast.makeText(ctx, "Could not save: " + e.message, Toast.LENGTH_LONG).show() }
     }
 
+    /** Save all of these pictures to the gallery. */
+    fun saveAll(ctx: Context, files: List<File>) {
+        if (files.isEmpty()) { Toast.makeText(ctx, "No pictures", Toast.LENGTH_SHORT).show(); return }
+        files.forEach { save(ctx, it) }
+    }
+
+    /** Share several pictures at once. */
+    fun shareAll(ctx: Context, files: List<File>) {
+        val ok = files.filter { it.isFile }
+        if (ok.isEmpty()) { Toast.makeText(ctx, "No pictures", Toast.LENGTH_SHORT).show(); return }
+        if (ok.size == 1) { share(ctx, ok[0]); return }
+        try {
+            val dir = File(ctx.cacheDir, "shared").apply { mkdirs() }
+            val uris = ArrayList<android.net.Uri>()
+            ok.forEach { f -> val c = File(dir, f.name); f.copyTo(c, true); uris.add(FileProvider.getUriForFile(ctx, ctx.packageName + ".files", c)) }
+            val i = Intent(Intent.ACTION_SEND_MULTIPLE).setType("image/png").putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            ctx.startActivity(Intent.createChooser(i, "Share"))
+        } catch (e: Exception) { Toast.makeText(ctx, "Could not share: " + e.message, Toast.LENGTH_LONG).show() }
+    }
+
+    /** Press and hold on one picture: save or share just that one. */
+    fun chooseOne(ctx: Context, f: File) {
+        android.app.AlertDialog.Builder(ctx).setItems(arrayOf("Save this picture", "Share this picture")) { _, i -> if (i == 0) save(ctx, f) else share(ctx, f) }.show()
+    }
+
     /** Opens the share sheet for a picture. */
     fun share(ctx: Context, f: File) = shareFile(ctx, f, "image/png")
 

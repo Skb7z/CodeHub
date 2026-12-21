@@ -153,7 +153,7 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
     override fun onResume() {
         super.onResume()
         if (!::editor.isInitialized) return
-        editor.applyTheme(); editor.applyConfig(); terminal.applyFont(); applyLayout(); buildMenu(); checkExternalChanges(); updateStatus()
+        editor.applyTheme(); editor.applyConfig(); terminal.applyFont(); applyLayout(); buildMenu(); checkExternalChanges(); updateStatus(); markJsError()
         buildExtraKeysVisibility()
     }
     override fun onPause() { super.onPause(); if (::editor.isInitialized) { saveSession(); tabs.filter { it.dirty }.forEach { t -> editor.getText(t.id) { writeRecovery(t, it) } } } }
@@ -280,7 +280,7 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
         webConsoleBtn = icon(">_") { webShown = !webShown; updateHeader(); setPanelMode("term") }
         webHeader.addView(webConsoleBtn, lp(dp(46), dp(50)))
         webHeader.addView(icon("⋮") { v ->
-            PopupMenu(this, v).apply { menu.add("Screen Resolution"); setOnMenuItemClickListener { previewPane.resolutionDialog { updateHeader() }; true } }.show()
+            PopupMenu(this, v).apply { PreviewMenu.fill(menu, previewPane); setOnMenuItemClickListener { PreviewMenu.run(this@MainActivity, it.title.toString(), previewPane) { updateHeader() }; true } }.show()
         }, lp(dp(40), dp(50)))
         termPanel.addView(webHeader, lp(MATCH, dp(50)))
 
@@ -297,9 +297,10 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
         debugPanel.visibility = View.GONE
         previewPane = PreviewPane(this, true) { lvl, text ->
             runOnUiThread { terminal.append(text + "\n", when (lvl) { "error" -> TerminalView.STDERR; "warn" -> "warn"; else -> TerminalView.STDOUT }) }
-        }.apply { visibility = View.GONE; onImageAction = { a, f -> if (a == "save") ImageActions.save(this@MainActivity, f) else ImageActions.share(this@MainActivity, f) }; onPage = { jsHasPage = true; webShown = true; updateHeader(); setPanelMode("term") } }
+        }.apply { visibility = View.GONE; onImageAction = { a, f -> if (a == "menu") ImageActions.chooseOne(this@MainActivity, f) }; onJsError = { f, line -> JsErrors.report(f, line) }; onPage = { jsHasPage = true; webShown = true; updateHeader(); setPanelMode("term") } }
         frame.addView(terminal, FrameLayout.LayoutParams(MATCH, MATCH)); frame.addView(debugPanel, FrameLayout.LayoutParams(MATCH, MATCH))
         frame.addView(previewPane, FrameLayout.LayoutParams(MATCH, MATCH))
+        JsErrors.listener = { runOnUiThread { markJsError() } }
         termPanel.addView(frame, lp(MATCH, 0, 1f))
 
         inputRow = linear(this, false).apply { visibility = View.GONE; setBackgroundColor(color(R.color.bg_secondary)); pad(6, 4, 6, 4) }
@@ -780,6 +781,7 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
 
     private fun switchTo(t: Tab) {
         current = t; editor.switchTab(t.id); refreshTabs()
+        markJsError()
         if (Prefs.bool("splitDefault", false) && !busy && outputTabKey != null) {   // Script view: do not show the output of another file
             if (outputTabKey != t.key) runStatus = ""
             applyLayout()
@@ -802,10 +804,18 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
     private fun recoveryFile(key: String) = File(ws.recoveryDir, (key.hashCode().toLong() and 0xffffffffL).toString() + ".txt")
     private fun writeRecovery(t: Tab, text: String) { try { ws.atomicWrite(recoveryFile(t.key), text) } catch (_: Exception) { } }
 
+    /** A script of the preview failed at a line of an open file: mark that line in the editor. */
+    private fun markJsError() {
+        val (f, line) = JsErrors.pending ?: return
+        val t = tabs.firstOrNull { it.file?.absolutePath == f.absolutePath } ?: return
+        if (current !== t) return    // marked when that file comes to the front
+        editor.setErrorLine(line); JsErrors.pending = null
+    }
+
     private fun openDoc(f: File) = startActivity(Intent(this, DocViewerActivity::class.java).putExtra("path", f.absolutePath))
 
     fun openFileTab(f: File, line: Int = 1, col: Int = 1): Tab? {
-        if (f.isFile && f.extension.lowercase() in setOf("pdf", "xlsx")) { openDoc(f); return null }   // not text: show it in the viewer
+        if (f.isFile && f.extension.lowercase() in setOf("pdf", "xlsx", "db", "sqlite", "sqlite3")) { openDoc(f); return null }   // not text: show it in the viewer
         tabs.firstOrNull { it.file?.absolutePath == f.absolutePath }?.let { switchTo(it); if (line > 1) editor.gotoLine(line, col); return it }
         if (f.name.startsWith(".hub-run-")) { toast("This is a temporary file CodeHub makes to run a .hub file - open the .hub file instead"); return null }
         if (!f.isFile) return null
@@ -822,6 +832,31 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
         addTab(t, text)
         recordRecent(t)
         return t
+    }
+
+    /** A file sent to CodeHub from another app (Telegram, WhatsApp, Files ...) cannot be saved back to that app.
+     *  So it is copied into the project "Imported" and opened from there: a normal file that auto-saves and stays. */
+    private fun importShared(u: Uri) {
+        try {
+            val size = FileIo.size(this, null, u)
+            if (size > 50_000_000) { toast("File is larger than 50 MB - not opened"); return }
+            val bytes = contentResolver.openInputStream(u)?.use { it.readBytes() } ?: run { toast("Cannot read the shared file"); return }
+            if (bytes.take(8192).any { it == 0.toByte() }) { toast("This looks like a binary file"); return }
+            var name = ws.safeName(FileIo.name(this, u))
+            if (!name.contains('.')) {
+                val ext = when (contentResolver.getType(u)) { "text/html" -> "html"; "text/css" -> "css"; "text/javascript", "application/javascript" -> "js"; "application/json" -> "json"; "text/x-python", "text/x-script.python" -> "py"; "text/markdown" -> "md"; else -> "txt" }
+                name = "$name.$ext"
+            }
+            val dir = ws.project("Imported").apply { mkdirs() }
+            var f = File(dir, name); var n = 2
+            val base = name.substringBeforeLast('.', name); val ext = name.substringAfterLast('.', "")
+            while (f.exists() && !f.readBytes().contentEquals(bytes)) { f = File(dir, base + " (" + n + ")" + (if (ext.isNotEmpty()) ".$ext" else "")); n++ }
+            if (!f.exists()) f.writeBytes(bytes)
+            if (curProject != "Imported") openProject("Imported")
+            rebuildExplorer()
+            openFileTab(f)
+            toast("Saved in the project \"Imported\" - it saves automatically now")
+        } catch (e: Exception) { toast("Cannot open shared content: ${e.message}") }
     }
 
     private fun openUri(u: Uri) {
@@ -995,10 +1030,10 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
         i ?: return
         try {
             when (i.action) {
-                Intent.ACTION_VIEW -> i.data?.let { openUri(it) }
+                Intent.ACTION_VIEW -> i.data?.let { importShared(it) }
                 Intent.ACTION_SEND -> {
                     val stream: Uri? = if (android.os.Build.VERSION.SDK_INT >= 33) i.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java) else @Suppress("DEPRECATION") i.getParcelableExtra(Intent.EXTRA_STREAM)
-                    if (stream != null) openUri(stream)
+                    if (stream != null) importShared(stream)
                     else i.getStringExtra(Intent.EXTRA_TEXT)?.let { txt -> val f = ws.newScratch(); f.writeText(txt); openFileTab(f) }
                 }
             }
@@ -1177,6 +1212,18 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
     }
     private fun formatCurrent() {
         val t = current ?: return
+        val lang = Lang.of(t.name)
+        if (lang != Lang.PYTHON) {   // HTML, CSS, JavaScript, JSX, TypeScript and JSON: re-indent safely, or change nothing
+            if (lang !in setOf(Lang.HTML, Lang.CSS, Lang.JS, Lang.JSX, Lang.TS, Lang.JSON)) { toast("Format works for Python, HTML, CSS, JavaScript and JSON files"); return }
+            editor.getText(t.id) { text ->
+                try {
+                    val id = if (lang == Lang.JSX) "jsx" else lang.id
+                    val f = Python.getInstance().getModule("codehub_format").callAttr("format_web", id, text).toString()
+                    if (f != text) editor.setText(t.id, f); toast("Formatted")
+                } catch (e: Throwable) { toast((e.message ?: "Format failed").lineSequence().last { it.isNotBlank() }.removePrefix("ValueError: ")) }
+            }
+            return
+        }
         editor.getText(t.id) { text ->
             try { val f = Python.getInstance().getModule("pycode_runner").callAttr("format_code", text).toString(); if (f != text) editor.setText(t.id, f); toast("Formatted") }
             catch (e: Throwable) { toast("Format failed: ${e.message}") }
@@ -1247,12 +1294,14 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
     /** The file type decides how it runs: Python on the phone, web pages in a preview, SQL on the phone, JavaScript in a console page. */
     private fun dispatchRun(file: File, cwd: File, root: File, debug: Boolean, tab: Tab?) {
         outputTabKey = tab?.key
+        JsErrors.pending = null; if (Lang.of(file.name) != Lang.PYTHON) editor.clearMarks()
         runRoot = root; runStart = System.currentTimeMillis()
         when (Lang.of(file.name)) {
             Lang.PYTHON -> launchRun(file, cwd, root, debug, tab)
             Lang.HTML -> openPreview(root, file)
             Lang.CSS -> { val h = pageUsing(root, file) ?: indexHtml(root); if (h == null) toast("Create an HTML page that links this stylesheet, then run the page") else openPreview(root, h) }
             Lang.JS -> openPreview(root, pageUsing(root, file) ?: file)   // a page that loads it, or a blank page with a console
+            Lang.JSX -> openPreview(root, file)
             Lang.SQL -> runSql(file, root)
             Lang.AUTO -> runAuto(file, cwd, root, debug, tab)
             Lang.C, Lang.CPP, Lang.TS, Lang.LUA, Lang.PHP -> launchNative(file, cwd, Lang.of(file.name), tab)
@@ -1347,10 +1396,22 @@ class MainActivity : AppCompatActivity(), EditorHost.Callbacks, ExecController.L
     private fun runSql(file: File, root: File) {
         launchRemote({ runSql(file, root) }) { emit, cols ->
             val db = if (Prefs.bool("sqlPersist", false)) File(root, ".codehub/database.db").also { it.parentFile?.mkdirs() }.absolutePath else ""
-            val res = org.json.JSONObject(com.chaquo.python.Python.getInstance().getModule("codehub_sql").callAttr("run", file.readText(), db, cols).toString())
+            val outDir = File(cacheDir, "sqlres").absolutePath
+            val res = org.json.JSONObject(com.chaquo.python.Python.getInstance().getModule("codehub_sql").callAttr("run", file.readText(), db, cols, outDir).toString())
             emit(if (res.getInt("code") == 0) TerminalView.STDOUT else TerminalView.STDERR, res.getString("out"))
+            val page = res.optString("page")
+            if (page.isNotEmpty() && Prefs.bool("sqlTable", true)) runOnUiThread { showSqlTable(File(page).parentFile!!) }
             res.getInt("code")
         }
+    }
+
+    /** The result of a SELECT as a real table (with Share as CSV in the three-dot menu). */
+    private fun showSqlTable(dir: File) {
+        if (!Prefs.bool("splitDefault", false)) { startActivity(Intent(this, PreviewActivity::class.java).putExtra("result", dir.absolutePath)); return }
+        previewPane.visibility = View.VISIBLE
+        previewPane.loadResult(dir)
+        paneLoaded = true; previewActive = true; webShown = true; jsHasPage = false
+        showTerminal(true); setPanelMode("term"); updateHeader()
     }
 
     /** Runs [work] on a background thread and shows its output on the run page (used for SQL). */

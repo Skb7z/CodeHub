@@ -103,6 +103,7 @@ class PrivacyActivity : AppCompatActivity() {
         feature(p, "Your files stay on your phone", "Projects, files and settings live inside the app on your device. Python programs and SQL scripts run on your phone.")
         feature(p, "Code suggestions (optional)", "While you type, the language and the code around your cursor (at most about 15,000 characters) are sent to the CodeHub suggestion server to answer with suggestions. The server does not store or log your code. Turn this off any time in Settings → Online; without internet a small built-in list is used.")
         feature(p, "Packages & libraries", "The Package Manager contacts PyPI and Chaquopy for Python packages, and jsDelivr for JavaScript libraries. Like any website, they can see your internet address.")
+        feature(p, "Package logos", "The Package Manager shows each package's own logo. It is downloaded once from Google's icon service (the address of the package's website is sent) and kept on your phone. Without internet the app's own drawings are shown.")
         feature(p, "Web preview & your own programs", "If your web page or program loads something from the internet (for example a CDN library), that request goes to that website.")
         feature(p, "Your own server", "In Settings → Online you can enter a different suggestion server. If you do, suggestions go there and its owner's rules apply.")
         col.addView(p)

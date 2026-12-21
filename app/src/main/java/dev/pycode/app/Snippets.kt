@@ -49,6 +49,11 @@ object Snippets {
         S("timer", "setTimeout(() => console.log(\"later\"), 1000);\n"),
         S("localStorage", "localStorage.setItem(\"name\", \"CodeHub\");\nconsole.log(localStorage.getItem(\"name\"));\n"),
     )
+    private val jsx = listOf(
+        S("React component", "function App() {\n  const [count, setCount] = React.useState(0);\n  return (\n    <div>\n      <h1>Count: {count}</h1>\n      <button onClick={() => setCount(count + 1)}>Add</button>\n    </div>\n  );\n}\n\nReactDOM.createRoot(document.getElementById(\"root\")).render(<App />);\n"),
+        S("list from an array", "const items = [\"One\", \"Two\", \"Three\"];\nconst List = () => (\n  <ul>\n    {items.map(i => <li key={i}>{i}</li>)}\n  </ul>\n);\n"),
+        S("input with state", "function Box() {\n  const [text, setText] = React.useState(\"\");\n  return <input value={text} onChange={e => setText(e.target.value)} />;\n}\n"),
+    )
     private val sql = listOf(
         S("create table", "CREATE TABLE people (\n  id INTEGER PRIMARY KEY,\n  name TEXT NOT NULL,\n  age INTEGER\n);\n"),
         S("insert rows", "INSERT INTO people (name, age) VALUES ('Sam', 20), ('Ria', 25);\n"),
@@ -69,7 +74,7 @@ object Snippets {
     private val lua = listOf(S("for loop", "for i = 1, 5 do\n  print(i)\nend\n"), S("function", "local function add(a, b)\n  return a + b\nend\nprint(add(2, 3))\n"))
 
     fun forLang(l: Lang): List<S> = when (l) {
-        Lang.PYTHON -> python; Lang.HTML -> html; Lang.CSS -> css; Lang.JS, Lang.TS -> js; Lang.SQL -> sql
+        Lang.PYTHON -> python; Lang.HTML -> html; Lang.CSS -> css; Lang.JS, Lang.TS -> js; Lang.JSX -> jsx + js; Lang.SQL -> sql
         Lang.C -> c; Lang.CPP -> cpp; Lang.LUA -> lua
         Lang.AUTO -> python + html + js + sql
         else -> emptyList()

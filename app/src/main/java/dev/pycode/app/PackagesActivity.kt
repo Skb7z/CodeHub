@@ -26,7 +26,7 @@ import java.util.concurrent.Executors
 
 /** Packages: Python packages (installed on the phone) and JavaScript libraries (installed once for the whole app). */
 class PackagesActivity : AppCompatActivity() {
-    private class RowViews(val sub: TextView, val btn: TextView) { var binder: () -> Unit = {} }
+    private class RowViews(val sub: TextView, val btn: TextView) { var binder: () -> Unit = {}; var icon: View? = null }
 
     companion object {
         // Install state lives here (not in the activity) so installs keep running while you leave / rotate the screen.
@@ -204,14 +204,20 @@ class PackagesActivity : AppCompatActivity() {
         if (tab == "installed") render() else refreshRow("c:" + pack.id)
     }
 
-    private fun pkgIcon(resName: String): View {
+    /** The package's own logo when it can be had (downloaded once), otherwise the app's drawing. */
+    private fun pkgIcon(resName: String, logoKey: String? = null): View {
         val id = resources.getIdentifier(resName, "drawable", packageName).let { if (it == 0) R.drawable.ic_pkg_default else it }
         return ImageView(this).apply {
             setImageResource(id); scaleType = ImageView.ScaleType.FIT_CENTER; pad(11, 11, 11, 11)
             background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.parseColor("#161B22")); setStroke(dp(1), color(R.color.border)) }
+            if (logoKey != null) PkgLogos.load(this@PackagesActivity, logoKey) { bmp ->
+                if (isFinishing) return@load
+                setImageBitmap(bmp); pad(9, 9, 9, 9)
+                background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.WHITE); setStroke(dp(1), color(R.color.border)) }   // logos are drawn for a light page
+            }
         }
     }
-    private fun pyIcon(name: String) = pkgIcon("ic_pkg_" + norm(name).replace('-', '_'))
+    private fun pyIcon(name: String) = pkgIcon("ic_pkg_" + norm(name).replace('-', '_'), "py:" + norm(name).replace('-', '_'))
 
     private fun pill(tv: TextView, text: String, fg: Int, filled: Boolean, onClick: (() -> Unit)?) {
         tv.text = text; tv.setTextColor(fg)
@@ -270,7 +276,7 @@ class PackagesActivity : AppCompatActivity() {
         val btn = TextView(this).apply { textSize = 13f; setTypeface(typeface, Typeface.BOLD); gravity = Gravity.CENTER; pad(14, 8, 14, 8); minWidth = dp(92) }
         row.addView(btn, lp(WRAP, WRAP))
         wrap.addView(row, lp(MATCH, WRAP))
-        return wrap to RowViews(subTv, btn)
+        return wrap to RowViews(subTv, btn).also { it.icon = icon }
     }
 
     private fun header(text: String) {
@@ -313,7 +319,7 @@ class PackagesActivity : AppCompatActivity() {
     // ----------------------------------------------------------------------------------------- C / C++ compiler packs
     private fun addNativeRow(pack: NativePack) {
         val key = "c:" + pack.id
-        val (v, rv) = card(pkgIcon(pack.icon), pack.title, pack.desc, "") { nativeDetails(pack) }
+        val (v, rv) = card(pkgIcon(pack.icon, "c:" + pack.id), pack.title, pack.desc, "") { nativeDetails(pack) }
         rv.binder = {
             bindNative(pack)
             val hide = tab != "installed" && search.text.isNullOrBlank() && NativePacks.installed(this, pack)
@@ -361,7 +367,7 @@ class PackagesActivity : AppCompatActivity() {
 
     private fun addJsRow(lib: JsLib) {
         val key = "js:" + lib.id
-        val (v, rv) = card(pkgIcon(lib.icon), lib.title, lib.desc, "") { jsDetails(lib) }
+        val (v, rv) = card(pkgIcon(lib.icon, "js:" + lib.id), lib.title, lib.desc, "") { jsDetails(lib) }
         rv.binder = {
             bindJs(lib)
             val hide = tab != "installed" && search.text.isNullOrBlank() && project?.let { lib.installed(it) } == true
@@ -467,18 +473,22 @@ class PackagesActivity : AppCompatActivity() {
         val info = infoCache[name]; val inst = installed[norm(name)]
         val accent = color(R.color.accent); val grey = color(R.color.text_secondary)
         val compat = info?.getString("compat") ?: ""
+        val amber = Color.parseColor("#E3B341")
+        val unavailable = inst == null && info != null && (!info.getBoolean("exists") || compat == "none")
         rv.sub.text = when {
             inst != null -> "v$inst • installed"
-            info == null -> if (name in failed) "Could not check (offline?) • tap Retry" else "Checking…"
-            !info.getBoolean("exists") -> "Not found on PyPI"
-            compat == "none" -> "No Android build for this Python version yet"
+            info == null -> if (name in failed) "Could not check (offline?) • tap Retry" else "Checking if it works on this phone…"
+            !info.getBoolean("exists") -> "Not available: not found on PyPI"
+            compat == "none" -> "Not available on this phone: no Android build for this Python version yet"
             else -> "v${info.getString("version")}" + (if (info.getLong("size") > 0) " • ${fmtBytes(info.getLong("size"))}" else "")
         }
+        rv.sub.setTextColor(if (unavailable) amber else grey); rv.sub.maxLines = if (unavailable) 2 else 1
+        rv.icon?.alpha = if (unavailable) 0.35f else 1f   // a faded logo: this one cannot be installed here
         when {
             inst != null -> pill(rv.btn, "✓ Installed", accent, true) { details(name) }
             info == null && name in failed -> pill(rv.btn, "Retry", grey, false) { failed.remove(name); bind(name); load(name) }
-            info == null -> pill(rv.btn, "…", grey, false, null)
-            !info.getBoolean("exists") || compat == "none" -> pill(rv.btn, "Unavailable", grey, false, null)
+            info == null -> pill(rv.btn, "Checking…", grey, false, null)
+            unavailable -> { pill(rv.btn, "Unavailable", amber, false, null); rv.btn.alpha = 1f; rv.btn.setOnClickListener { details(name) }; rv.btn.isClickable = true }
             else -> pill(rv.btn, "Install", accent, false) { PackagesActivity.startInstall(name) }
         }
     }

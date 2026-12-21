@@ -26,6 +26,7 @@ object JsLibs {
         JsLib("jquery", "jQuery", "Page, events and AJAX helpers", "3.7.1", listOf(cdn("jquery@3.7.1/dist/jquery.min.js") to "jquery.min.js")),
         JsLib("react", "React", "Build user interfaces (includes ReactDOM)", "18.3.1",
             listOf(cdn("react@18.3.1/umd/react.production.min.js") to "react.production.min.js", cdn("react-dom@18.3.1/umd/react-dom.production.min.js") to "react-dom.production.min.js"), "ic_pkg_react"),
+        JsLib("babel", "Babel", "Lets .jsx files (React) run in the app", "7.24.7", listOf(cdn("@babel/standalone@7.24.7/babel.min.js") to "babel.min.js")),
         JsLib("vue", "Vue", "Reactive web apps", "3.4.38", listOf(cdn("vue@3.4.38/dist/vue.global.prod.js") to "vue.global.prod.js"), "ic_pkg_vue"),
         JsLib("chartjs", "Chart.js", "Charts and graphs", "4.4.3", listOf(cdn("chart.js@4.4.3/dist/chart.umd.js") to "chart.umd.js"), "ic_pkg_chart"),
         JsLib("threejs", "Three.js", "3D graphics in the browser", "0.149.0", listOf(cdn("three@0.149.0/build/three.min.js") to "three.min.js")),

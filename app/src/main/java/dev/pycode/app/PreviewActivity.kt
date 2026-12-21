@@ -42,11 +42,11 @@ class PreviewActivity : AppCompatActivity() {
     override fun onCreate(s: Bundle?) {
         super.onCreate(s)
         current = java.lang.ref.WeakReference(this)
-        val url = intent.getStringExtra("url"); val imgDir = intent.getStringExtra("images")
+        val url = intent.getStringExtra("url"); val imgDir = intent.getStringExtra("images"); val resDir = intent.getStringExtra("result")
         isImages = imgDir != null; isServer = url != null
         val root = File(intent.getStringExtra("root") ?: ""); val rel = intent.getStringExtra("file") ?: "index.html"
-        val title = when { url != null -> url.removePrefix("http://").trimEnd('/'); isImages -> "Image"; else -> rel }
-        val scriptMode = url == null && imgDir == null && rel.substringAfterLast('.', "").lowercase() in setOf("js", "mjs", "cjs")
+        val title = when { url != null -> url.removePrefix("http://").trimEnd('/'); isImages -> "Image"; resDir != null -> "SQL result"; else -> rel }
+        val scriptMode = url == null && imgDir == null && resDir == null && rel.substringAfterLast('.', "").lowercase() in setOf("js", "mjs", "cjs")
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(color(R.color.bg_main)) }
 
         val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setBackgroundColor(color(R.color.bg_secondary)); setPadding(dp(4), 0, dp(8), 0) }
@@ -82,8 +82,10 @@ class PreviewActivity : AppCompatActivity() {
             override fun handleOnBackPressed() { if (pane.web.canGoBack()) pane.web.goBack() else finish() }
         })
         if (scriptMode) pane.onPage = { showPage(col) }
-        pane.onImageAction = { action, f -> if (action == "save") ImageActions.save(this, f) else ImageActions.share(this, f) }
+        pane.onImageAction = { action, f -> if (action == "menu") ImageActions.chooseOne(this, f) }
+        pane.onJsError = { f, line -> JsErrors.report(f, line) }
         when {
+            resDir != null -> pane.loadResult(File(resDir))
             url != null -> pane.loadUrl(url, title)
             imgDir != null -> pane.loadImages(File(imgDir))
             else -> pane.load(root, rel)
@@ -104,8 +106,8 @@ class PreviewActivity : AppCompatActivity() {
 
     private fun moreMenu(anchor: View) {
         val m = androidx.appcompat.widget.PopupMenu(this, anchor)
-        m.menu.add("Screen Resolution")
-        m.setOnMenuItemClickListener { pane.resolutionDialog { showMode() }; true }
+        PreviewMenu.fill(m.menu, pane)
+        m.setOnMenuItemClickListener { PreviewMenu.run(this, it.title.toString(), pane) { showMode() }; true }
         m.show()
     }
 

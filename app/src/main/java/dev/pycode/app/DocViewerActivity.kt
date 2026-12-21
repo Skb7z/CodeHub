@@ -26,6 +26,7 @@ import java.util.zip.ZipFile
 
 /** Shows a PDF or an Excel (.xlsx) file made by a program, inside the app. */
 class DocViewerActivity : AppCompatActivity() {
+    private var database: android.database.sqlite.SQLiteDatabase? = null
     private var renderer: PdfRenderer? = null
     private var pfd: ParcelFileDescriptor? = null
     private val pool = Executors.newSingleThreadExecutor()
@@ -37,7 +38,7 @@ class DocViewerActivity : AppCompatActivity() {
         val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setBackgroundColor(color(R.color.bg_secondary)); setPadding(dp(4), 0, dp(8), 0) }
         bar.addView(backButton { finish() }, LinearLayout.LayoutParams(dp(48), dp(52)))
         bar.addView(TextView(this).apply { text = f.name; textSize = 15f; setTypeface(typeface, Typeface.BOLD); setTextColor(color(R.color.text)); maxLines = 1 }, LinearLayout.LayoutParams(0, WRAP, 1f))
-        val mime = if (ext == "pdf") "application/pdf" else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        val mime = when (ext) { "pdf" -> "application/pdf"; "xlsx" -> "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"; else -> "application/octet-stream" }
         bar.addView(TextView(this).apply { text = "Share"; textSize = 14f; gravity = Gravity.CENTER; setTextColor(color(R.color.accent)); setPadding(dp(12), 0, dp(12), 0); setOnClickListener { ImageActions.shareFile(this@DocViewerActivity, f, mime) } }, LinearLayout.LayoutParams(WRAP, dp(52)))
         col.addView(bar, LinearLayout.LayoutParams(MATCH, dp(52)))
         fun message(t: String) = col.addView(TextView(this).apply { text = t; textSize = 15f; setTextColor(color(R.color.text_secondary)); setPadding(dp(20), dp(24), dp(20), 0) })
@@ -45,6 +46,7 @@ class DocViewerActivity : AppCompatActivity() {
             !f.isFile -> message("The file is gone.")
             ext == "pdf" -> showPdf(f, col, ::message)
             ext == "xlsx" -> showXlsx(f, col, ::message)
+            ext in setOf("db", "sqlite", "sqlite3") -> showDb(f, col, ::message)
             else -> message("This file type cannot be shown here.")
         }
         setContentView(col); fitSystemBars(col)
@@ -91,6 +93,48 @@ class DocViewerActivity : AppCompatActivity() {
         val web = WebView(this).apply { setBackgroundColor(Color.WHITE); settings.javaScriptEnabled = false; settings.setSupportZoom(true); settings.builtInZoomControls = true; settings.displayZoomControls = false }
         web.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
         col.addView(web, LinearLayout.LayoutParams(MATCH, 0, 1f))
+    }
+
+    /** A SQLite database file: pick a table, see its columns and the first rows. Read only, so nothing can be damaged. */
+    private fun showDb(f: File, col: LinearLayout, message: (String) -> Unit) {
+        val db = try { android.database.sqlite.SQLiteDatabase.openDatabase(f.absolutePath, null, android.database.sqlite.SQLiteDatabase.OPEN_READONLY) }
+            catch (e: Exception) { message("This is not a database CodeHub can read: " + (e.message ?: "")); return }
+        database = db
+        val tables = ArrayList<String>()
+        db.rawQuery("SELECT name FROM sqlite_master WHERE type IN ('table','view') AND name NOT LIKE 'sqlite_%' ORDER BY name", null).use { c -> while (c.moveToNext()) tables.add(c.getString(0)) }
+        if (tables.isEmpty()) { message("This database has no tables."); return }
+        val spin = android.widget.Spinner(this)
+        spin.adapter = android.widget.ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, tables)
+        col.addView(spin, LinearLayout.LayoutParams(MATCH, dp(48)))
+        val web = WebView(this).apply { setBackgroundColor(Color.WHITE); settings.javaScriptEnabled = false; settings.builtInZoomControls = true; settings.displayZoomControls = false }
+        col.addView(web, LinearLayout.LayoutParams(MATCH, 0, 1f))
+        fun show(table: String) {
+            val q = "\"" + table.replace("\"", "\"\"") + "\""
+            val sb = StringBuilder("<html><head><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><style>body{font-family:sans-serif;margin:8px}table{border-collapse:collapse;font-size:14px}td,th{border:1px solid #c8ccd0;padding:4px 8px;white-space:nowrap}th{background:#eef1f4}.n{color:#8c959f;font-style:italic}p{color:#555}</style></head><body>")
+            try {
+                var total = 0L
+                db.rawQuery("SELECT COUNT(*) FROM $q", null).use { if (it.moveToFirst()) total = it.getLong(0) }
+                sb.append("<p>").append(esc(table)).append(": ").append(total).append(" row").append(if (total == 1L) "" else "s").append(if (total > 500) " (the first 500 are shown)" else "").append("</p><div style=\"overflow-x:auto\"><table>")
+                db.rawQuery("SELECT * FROM $q LIMIT 500", null).use { c ->
+                    sb.append("<tr>"); for (i in 0 until c.columnCount) sb.append("<th>").append(esc(c.getColumnName(i))).append("</th>"); sb.append("</tr>")
+                    while (c.moveToNext()) {
+                        sb.append("<tr>")
+                        for (i in 0 until c.columnCount) when (c.getType(i)) {
+                            android.database.Cursor.FIELD_TYPE_NULL -> sb.append("<td class=n>NULL</td>")
+                            android.database.Cursor.FIELD_TYPE_BLOB -> sb.append("<td class=n>&lt;blob ").append(c.getBlob(i).size).append(" bytes&gt;</td>")
+                            else -> sb.append("<td>").append(esc(c.getString(i) ?: "")).append("</td>")
+                        }
+                        sb.append("</tr>")
+                    }
+                }
+                sb.append("</table></div>")
+            } catch (e: Exception) { sb.append("<p>Cannot read this table: ").append(esc(e.message ?: "")).append("</p>") }
+            web.loadDataWithBaseURL(null, sb.append("</body></html>").toString(), "text/html", "utf-8", null)
+        }
+        spin.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(p: android.widget.AdapterView<*>?, v: View?, pos: Int, id: Long) = show(tables[pos])
+            override fun onNothingSelected(p: android.widget.AdapterView<*>?) {}
+        }
     }
 
     private fun esc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
@@ -172,7 +216,7 @@ class DocViewerActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         pool.shutdownNow()
-        try { renderer?.close(); pfd?.close() } catch (_: Exception) { }
+        try { renderer?.close(); pfd?.close(); database?.close() } catch (_: Exception) { }
         super.onDestroy()
     }
 }

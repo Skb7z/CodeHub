@@ -113,6 +113,7 @@ class SettingsActivity : AppCompatActivity() {
                 toggle("Clear before each run", "Start with an empty output every time", "clearOnRun", true)
                 toggle("Script view", "Show the output above your code (side by side when the phone is turned), so you see both at once", "splitDefault", false)
                 toggle("Auto-refresh preview", "In Script view, reload the page by itself when you save an HTML, CSS or JS file", "autoRefresh", true)
+                toggle("SQL results as a table", "Show the rows of a SELECT in a real table, as well as the text in the output", "sqlTable", true)
                 toggle("Open PDF and Excel files", "When a program makes a .pdf or .xlsx file, show it right away", "openDocs", true)
             }
             "Files" -> {

@@ -39,13 +39,21 @@ class PreviewPane(private val act: AppCompatActivity, private val miniature: Boo
     /** Save / Share was tapped under a picture: ("save" or "share", the PNG file). */
     var onImageAction: ((String, File) -> Unit)? = null
     /** True while the pane shows a file of the project (HTML, JS ...), as opposed to a server or pictures. */
-    val showsFile: Boolean get() = !urlMode && imgDir == null
+    val showsFile: Boolean get() = !urlMode && imgDir == null && resDir == null
     val rootDir: File get() = root
     private val emptyJs = "(function(){var b=document.body,has=false;if(b){for(var n=b.firstChild;n;n=n.nextSibling){if(n.nodeType==1){var t=n.tagName;" +
         "if(t=='SCRIPT'||t=='STYLE'||t=='LINK'||t=='TEMPLATE'||t=='NOSCRIPT'||n.id=='__ch_empty')continue;has=true;break}if(n.nodeType==3&&n.nodeValue.trim()){has=true;break}}}" +
         "var e=document.getElementById('__ch_empty');if(!has&&!e){e=document.createElement('div');e.id='__ch_empty';e.textContent='This page is empty - nothing to show yet';" +
         "e.setAttribute('style','position:fixed;left:0;right:0;top:40%;text-align:center;color:#8b949e;font:15px sans-serif;pointer-events:none');document.documentElement.appendChild(e)}" +
         "if(has&&e)e.remove();return has})()"
+    private var resDir: File? = null   // set while the pane shows the result tables of a SQL run (result.html, result.csv)
+    private var jsx = false            // the pane runs a .jsx file (React + Babel)
+    /** An error of the page's own script: (file inside the project, line). Used to mark the line in the editor. */
+    var onJsError: ((File, Int) -> Unit)? = null
+    /** What the pane shows: "file", "url" (web server), "images" or "result" (SQL tables). */
+    val mode: String get() = when { resDir != null -> "result"; imgDir != null -> "images"; urlMode -> "url"; else -> "file" }
+    fun imageFiles(): List<File> = imgDir?.listFiles { f -> f.extension == "png" }?.sortedBy { it.name } ?: emptyList()
+    fun resultCsv(): File? = resDir?.let { File(it, "result.csv") }?.takeIf { it.isFile }
     private var imgDir: File? = null   // set while the pane shows pictures made by a Python program (plt.show(), Image.show())
     private val checkJs = "(function(){var b=document.body;if(!b)return false;if(b.getAttribute('style')||b.className)return true;" +
         "for(var n=b.firstChild;n;n=n.nextSibling){if(n.nodeType==1){var t=n.tagName;if(t=='SCRIPT'||t=='STYLE'||t=='LINK'||n.id=='__ch_note')continue;return true}" +
@@ -77,10 +85,20 @@ class PreviewPane(private val act: AppCompatActivity, private val miniature: Boo
             }
             override fun onReceivedError(v: WebView, r: WebResourceRequest, e: WebResourceError) { if (r.isForMainFrame) log("error", "Could not load ${r.url}: ${e.description}") }
         }
+        web.setOnLongClickListener {   // press and hold a picture: save or share just that one
+            val h = web.hitTestResult; val dir = imgDir; val name = h.extra?.substringAfter("__img__/", "")?.substringBefore('?')
+            if (dir != null && (h.type == WebView.HitTestResult.IMAGE_TYPE || h.type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE) && !name.isNullOrEmpty()) { onImageAction?.invoke("menu", File(dir, name)); true } else false
+        }
         web.webChromeClient = object : WebChromeClient() {
             override fun onConsoleMessage(m: ConsoleMessage): Boolean {
                 val lvl = when (m.messageLevel()) { ConsoleMessage.MessageLevel.ERROR -> "error"; ConsoleMessage.MessageLevel.WARNING -> "warn"; else -> "log" }
-                log(lvl, m.message() + (if (lvl == "error" && m.lineNumber() > 0) "   (line ${m.lineNumber()})" else "")); return true
+                log(lvl, m.message() + (if (lvl == "error" && m.lineNumber() > 0) "   (line ${m.lineNumber()})" else ""))
+                if (lvl == "error" && m.lineNumber() > 0) {   // an error in one of the project's own files: tell where, so the editor can mark the line
+                    val path = Uri.decode(Uri.parse(m.sourceId() ?: "").takeIf { it.host == "codehub.local" }?.path ?: "").trimStart('/')
+                    val f = if (path.isEmpty() || path.startsWith("__")) null else File(root, path)
+                    if (f != null && f.isFile) onJsError?.invoke(f, m.lineNumber())
+                }
+                return true
             }
             override fun onJsAlert(v: WebView, url: String?, msg: String?, r: JsResult): Boolean { AlertDialog.Builder(act).setMessage(msg).setPositiveButton("OK") { _, _ -> r.confirm() }.setOnCancelListener { r.cancel() }.show(); return true }
             override fun onJsConfirm(v: WebView, url: String?, msg: String?, r: JsResult): Boolean { AlertDialog.Builder(act).setMessage(msg).setPositiveButton("OK") { _, _ -> r.confirm() }.setNegativeButton("Cancel") { _, _ -> r.cancel() }.setOnCancelListener { r.cancel() }.show(); return true }
@@ -93,15 +111,17 @@ class PreviewPane(private val act: AppCompatActivity, private val miniature: Boo
     }
 
     /** A web server the program started (Flask, http.server ...) on this phone. [label] is the title shown. */
-    fun loadUrl(url: String, label: String) { runId++; scriptMode = false; imgDir = null; urlMode = true; rel = label; web.loadUrl(url) }
+    fun loadUrl(url: String, label: String) { runId++; scriptMode = false; imgDir = null; resDir = null; jsx = false; urlMode = true; rel = label; web.loadUrl(url) }
     /** The PNG pictures a Python program showed, in [dir], one under the other. Call again to show newer ones. */
-    fun loadImages(dir: File) { runId++; scriptMode = false; imgDir = dir; urlMode = false; rel = "Image"; web.loadUrl(host + "__images__.html?t=" + System.nanoTime()) }
+    /** The result tables of a SQL run: [dir] holds result.html and result.csv. */
+    fun loadResult(dir: File) { runId++; scriptMode = false; imgDir = null; resDir = dir; jsx = false; urlMode = false; rel = "Result"; web.loadUrl(host + "__result__.html?t=" + System.nanoTime()) }
+    fun loadImages(dir: File) { runId++; scriptMode = false; imgDir = dir; resDir = null; jsx = false; urlMode = false; rel = "Image"; web.loadUrl(host + "__images__.html?t=" + System.nanoTime()) }
 
     fun load(projectRoot: File, file: String) {
-        imgDir = null; urlMode = false
+        imgDir = null; resDir = null; urlMode = false; jsx = file.lowercase().endsWith(".jsx")
         root = projectRoot; rel = file
         scriptMode = rel.substringAfterLast('.', "").lowercase() in setOf("js", "mjs", "cjs")
-        web.loadUrl(host + (if (scriptMode) "__script__.html" else Uri.encode(rel, "/")))
+        web.loadUrl(host + (if (scriptMode) "__script__.html" else if (jsx) "__jsx__.html" else Uri.encode(rel, "/")))
     }
     /** After a .js run: look a few times (the script may draw later, e.g. after a timer) whether it put anything on the page. */
     private fun watchForPage() {
@@ -117,7 +137,7 @@ class PreviewPane(private val act: AppCompatActivity, private val miniature: Boo
     }
     fun reload() = web.reload()
     /** Stops whatever the page is doing and empties it. */
-    fun stop() { runId++; web.stopLoading(); web.loadUrl("about:blank"); scriptMode = false; imgDir = null; urlMode = false }
+    fun stop() { runId++; web.stopLoading(); web.loadUrl("about:blank"); scriptMode = false; imgDir = null; resDir = null; jsx = false; urlMode = false }
     fun destroy() = web.destroy()
     val isScript: Boolean get() = scriptMode
     val fileName: String get() = rel
@@ -167,15 +187,31 @@ class PreviewPane(private val act: AppCompatActivity, private val miniature: Boo
         imgDir?.let { dir ->
             val h = mapOf("Cache-Control" to "no-store")
             if (path == "__images__.html") {
-                val imgs = (dir.listFiles { f -> f.extension == "png" }?.sortedBy { it.name } ?: emptyList()).joinToString("") { "<img src=\"/__img__/${it.name}\"><div class=\"b\"><a href=\"codehub-action://save/${it.name}\">Save</a><a href=\"codehub-action://share/${it.name}\">Share</a></div>" }
+                val imgs = (dir.listFiles { f -> f.extension == "png" }?.sortedBy { it.name } ?: emptyList()).joinToString("") { "<img src=\"/__img__/${it.name}\">" }
                 val page = "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>Image</title>" +
-                    "<style>body{margin:0;background:#fff}img{display:block;max-width:100%;height:auto;margin:8px auto 0}.b{display:flex;justify-content:center;gap:12px;margin:6px 0 16px}a{font:14px sans-serif;color:#0969da;text-decoration:none;padding:6px 16px;border:1px solid #d0d7de;border-radius:16px}</style></head><body>$imgs</body></html>"
+                    "<style>body{margin:0;background:#fff}img{display:block;max-width:100%;height:auto;margin:8px auto 14px}</style></head><body>$imgs</body></html>"
                 return WebResourceResponse("text/html", "utf-8", 200, "OK", h, ByteArrayInputStream(page.toByteArray()))
             }
             if (path.startsWith("__img__/")) {
                 val f = File(dir, path.removePrefix("__img__/").substringAfterLast('/'))
                 if (f.isFile) return WebResourceResponse("image/png", null, 200, "OK", h, FileInputStream(f))
             }
+        }
+        resDir?.let { dir ->
+            if (path == "__result__.html") {
+                val f = File(dir, "result.html")
+                if (f.isFile) return WebResourceResponse("text/html", "utf-8", 200, "OK", mapOf("Cache-Control" to "no-store"), FileInputStream(f))
+            }
+        }
+        if (jsx && path == "__jsx__.html") {
+            val sys = JsLibs.systemDir(act)
+            val haveBabel = File(sys, "libs/babel.min.js").isFile && File(sys, "libs/react.production.min.js").isFile && File(sys, "libs/react-dom.production.min.js").isFile
+            val libs = JsLibs.systemFiles(sys).joinToString("") { if (it.endsWith(".css")) "<link rel=\"stylesheet\" href=\"/libs/$it\">" else "<script src=\"/libs/$it\"></script>" }
+            val body = if (haveBabel) "<div id=\"root\"></div>" + libs + "<script type=\"text/babel\" data-presets=\"react\" src=\"/${Uri.encode(rel, "/")}\"></script>"
+                else "<div style=\"font:16px sans-serif;padding:24px;color:#444\"><b>.jsx needs React and Babel.</b><br><br>Open Packages, then JavaScript, and install <b>React</b> and <b>Babel</b> (once, with internet). After that .jsx files run without internet.</div>"
+            if (!haveBabel) log("error", "Install React and Babel from Packages > JavaScript to run .jsx files")
+            val page = "<!DOCTYPE html><html><head>" + ConsoleShim.tag(act) + "<meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>$rel</title></head><body>$body</body></html>"
+            return WebResourceResponse("text/html", "utf-8", 200, "OK", mapOf("Cache-Control" to "no-store"), ByteArrayInputStream(page.toByteArray()))
         }
         if (scriptMode && path == "__script__.html") {
             val src = File(root, rel).let { try { it.readText() } catch (_: Exception) { "" } }
